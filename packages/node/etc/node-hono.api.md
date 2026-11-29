@@ -5,7 +5,6 @@
 ```ts
 
 import { Context } from 'hono';
-import { Env } from 'hono';
 import { MiddlewareHandler } from 'hono';
 
 // @public
@@ -28,12 +27,12 @@ export interface AuditContext {
 }
 
 // @public
-export function auditstream<E extends Env = any>(options: HonoAuditOptions<E>): MiddlewareHandler<E>;
+export function auditstream(options: HonoAuditOptions): MiddlewareHandler;
 
 // @public
-export interface HonoAuditOptions<E extends Env = any> {
-    readonly actor: (c: Context<E>) => Actor | undefined | PromiseLike<Actor | undefined>;
-    readonly context?: (c: Context<E>) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+export interface HonoAuditOptions {
+    readonly actor: (c: Context) => Actor | undefined | PromiseLike<Actor | undefined>;
+    readonly context?: (c: Context) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
 }
 
 // @public
