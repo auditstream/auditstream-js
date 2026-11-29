@@ -1,5 +1,11 @@
 # @auditstream/drizzle
 
+## 0.3.0
+
+### Minor Changes
+
+- 66c4031: BREAKING: inside an `audit.as()` scope, `wrapPgPool()`, `wrapPostgresJs()`, and `wrapNeonHttp()` now replace an existing `auditstream` tag written for another actor with the active scope's tag instead of sending it unchanged (GHSA-vfwq-mx7g-cqqh). This covers a lazily prepared or reused Drizzle 1.x `.comment(auditComment())` query, a query built before entering a nested `audit.as()` scope, and any other trailing comment that names a different actor. Other sqlcommenter keys such as `traceparent` are kept and exactly one valid `auditstream` key ends the statement; a statement already tagged for the active scope, in a comment that follows whitespace, is sent unchanged. The scope is read when the driver call is made: a Drizzle query calls the driver when it is awaited. Outside any scope an existing tag is still kept, and tagged statements still drop `name` or use `prepare: false`. To attribute a statement to a different actor inside a scope, run it in a nested `audit.as()`. A trailing SQL comment is an assertion by the application, not authentication. `@auditstream/drizzle` re-exports these wrappers and now requires `@auditstream/node` `>=0.3.0 <1.0.0`.
+
 ## 0.2.2
 
 ### Patch Changes
