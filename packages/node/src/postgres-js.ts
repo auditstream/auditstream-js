@@ -1,5 +1,5 @@
 import { audit } from "./context.js";
-import { isTagged, tagSql } from "./transport.js";
+import { isTagged, retagSql } from "./transport.js";
 
 /** Subpath identifier exported by `@auditstream/node/postgres-js`. */
 export const SUBPATH: "@auditstream/node/postgres-js" = "@auditstream/node/postgres-js";
@@ -82,15 +82,14 @@ function createUnsafeWrapper(
       return rawUnsafe.call(target, query, ...rest);
     }
 
-    const alreadyTagged = isTagged(query);
-    const scope = alreadyTagged ? undefined : audit.current();
-
-    if (!alreadyTagged && scope === undefined) {
+    const scope = audit.current();
+    if (scope === undefined && !isTagged(query)) {
       return rawUnsafe.call(target, query, ...rest);
     }
 
     const { parameters, rawOptions } = normalizeUnsafeArgs(rest);
-    const nextQuery = scope === undefined ? query : tagSql(query, scope);
+    // Inside a scope the active actor replaces any existing tag; outside one an explicit tag is kept.
+    const nextQuery = scope === undefined ? query : retagSql(query, scope);
     // Always disable named server-side prepared statements whenever a query carries an
     // Auditstream tag (added here or pre-tagged, e.g. by Drizzle 1.x `.comment()`) so
     // PostgreSQL and poolers never accumulate one prepared statement per actor.
@@ -228,6 +227,10 @@ function wrapClient<TClient extends PostgresJsTransactionLike>(client: TClient):
  *   `unsafe(query, options)` overload) whenever a tag is added or the query is already tagged
  *   (for example by Drizzle 1.x `.comment()`). Only untagged calls outside a scope keep the
  *   caller's original options untouched.
+ * - **Active scope wins:** inside an `audit.as()` scope, a tag for another actor (for example from a
+ *   reused or prepared query) is replaced with the active scope's tag, keeping other sqlcommenter
+ *   keys; a statement already tagged for the active scope is sent unchanged. Outside any scope a
+ *   tag is kept.
  * - **Tagged-template calls untouched:** template-literal invocations (for example `sql` tagged
  *   templates) build their SQL text inside `postgres.js` and are passed through untouched without
  *   tagging.

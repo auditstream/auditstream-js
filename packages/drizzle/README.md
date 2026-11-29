@@ -60,6 +60,8 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 );
 ```
 
+`auditComment()` reads the actor when the query is built. With a driver wrapper the active scope wins: the wrapper reads the scope when Drizzle calls the driver (when the query is awaited), so a query built (or prepared and reused) under another actor is retagged for the `audit.as()` scope that runs it, and exactly one valid `auditstream` key ends the statement. Use a nested `audit.as()` for explicit attribution. Without a driver wrapper, the comment is sent as built, so build the query inside the scope that runs it and never reuse or prepare it across scopes. A trailing SQL comment is an assertion by the application, not authentication; never build `.comment()` text from untrusted input.
+
 ### `node-postgres` and Neon WebSocket (`@auditstream/drizzle/pg`)
 
 Wrap `pg.Pool` (or Neon's WebSocket `Pool`) with `wrapPgPool()`. It reads the actor at query entry and drops statement names on tagged writes:
@@ -112,7 +114,7 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 
 ### Neon HTTP (`@auditstream/drizzle/neon-http`)
 
-Wrap `neon()` with `wrapNeonHttp()`. It tags `sql.query()`, plain string calls, HTTP transactions, and Drizzle `db.batch()`:
+Wrap `neon()` with `wrapNeonHttp()`. It tags `sql.query()`, plain string calls, array-form HTTP transactions (`sql.transaction([...])`), and Drizzle `db.batch()`. Tagged templates and callback-form `sql.transaction((txn) => ...)` pass through untouched:
 
 ```ts
 import { wrapNeonHttp } from "@auditstream/drizzle/neon-http";

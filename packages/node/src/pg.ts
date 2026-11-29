@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type AuditScope, audit } from "./context.js";
-import { isTagged, tagSql } from "./transport.js";
+import { isTagged, retagSql } from "./transport.js";
 
 /** Subpath identifier exported by `@auditstream/node/pg`. */
 export const SUBPATH: "@auditstream/node/pg" = "@auditstream/node/pg";
@@ -104,13 +104,12 @@ function buildTaggedConfig(
   text: string,
   scope: AuditScope | undefined,
 ): PgQueryConfig {
-  if (isTagged(text)) {
-    return cloneQueryConfig(config, text, true);
+  if (scope !== undefined) {
+    // The active scope wins over an existing tag for another actor.
+    return cloneQueryConfig(config, retagSql(text, scope), true);
   }
-  if (scope === undefined) {
-    return cloneQueryConfig(config, text, false);
-  }
-  return cloneQueryConfig(config, tagSql(text, scope), true);
+  // Outside any scope an explicit tag is kept, but a tagged query still drops `name`.
+  return cloneQueryConfig(config, text, isTagged(text));
 }
 
 function rewriteStringQueryArgs(
@@ -119,7 +118,7 @@ function rewriteStringQueryArgs(
   scope: AuditScope | undefined,
   markPoolDecision: boolean,
 ): unknown[] {
-  const nextText = !isTagged(first) && scope !== undefined ? tagSql(first, scope) : first;
+  const nextText = scope === undefined ? first : retagSql(first, scope);
   if (!markPoolDecision) {
     return [nextText, ...args.slice(1)];
   }
@@ -254,8 +253,10 @@ function wrapConnectResult(result: unknown): unknown {
  * - **No named prepared statement leaks:** whenever a query config carries an Auditstream tag
  *   (added here or already tagged, for example by Drizzle 1.x `.comment()`), its `name` property
  *   is removed on a shallow copy so PostgreSQL never caches per-actor prepared statements.
- * - **At most one tag:** statements already tagged (for example by Drizzle 1.x `.comment()` or
- *   `tagSql()`) are not double-tagged.
+ * - **Active scope wins:** inside an `audit.as()` scope, a tag for another actor (for example from a
+ *   reused or prepared query) is replaced with the active scope's tag, keeping other sqlcommenter
+ *   keys; a statement already tagged for the active scope is sent unchanged. Outside any scope a
+ *   tag is kept.
  * - **Submittables untouched:** submittable objects with a `.submit()` method (such as `pg-cursor`
  *   or `pg-query-stream`) are passed through untouched.
  */

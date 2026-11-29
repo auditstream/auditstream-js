@@ -1,5 +1,5 @@
 import { audit } from "./context.js";
-import { isTagged, tagSql } from "./transport.js";
+import { retagSql } from "./transport.js";
 
 /** Subpath identifier exported by `@auditstream/node/neon-http`. */
 export const SUBPATH: "@auditstream/node/neon-http" = "@auditstream/node/neon-http";
@@ -21,10 +21,8 @@ const wrappedClients = new WeakSet<object>();
 
 function tagQueryText(text: string): string {
   const scope = audit.current();
-  if (scope === undefined || isTagged(text)) {
-    return text;
-  }
-  return tagSql(text, scope);
+  // Inside a scope the active actor replaces any existing tag; outside one an explicit tag is kept.
+  return scope === undefined ? text : retagSql(text, scope);
 }
 
 /**
@@ -41,8 +39,10 @@ function tagQueryText(text: string): string {
  *   passed to `sql.transaction([...])` / Drizzle `db.batch([...])`. The actor is read
  *   synchronously when `query()` is called, so every query in a batch or HTTP transaction
  *   retains the actor active where that query was built.
- * - **At most one tag:** queries already tagged (for example by Drizzle 1.x `.comment()` or
- *   `tagSql()`) are passed through unchanged.
+ * - **Active scope wins:** inside an `audit.as()` scope, a tag for another actor (for example from a
+ *   reused or prepared query) is replaced with the active scope's tag, keeping other sqlcommenter
+ *   keys; a statement already tagged for the active scope is sent unchanged. Outside any scope a
+ *   tag is kept.
  * - **Tagged-template calls untouched:** template-literal invocations pass through untouched
  *   without tagging because the SQL text is constructed inside `@neondatabase/serverless`.
  */

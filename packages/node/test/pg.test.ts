@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { audit, decodeScope, isTagged, tagSql } from "../src/index.js";
+import { audit, decodeScope, encodeScope, isTagged, tagSql } from "../src/index.js";
 import { type PgClientLike, type PgPoolLike, type PgQueryConfig, wrapPgPool } from "../src/pg.js";
 
 interface RecordedQuery {
@@ -254,7 +254,7 @@ describe("wrapPgPool()", () => {
     expect(pool.client.queries[3]?.values).toEqual([3]);
   });
 
-  it("adds at most one tag, drops name whenever a query carries a tag, and keeps caller config unmutated", async () => {
+  it("lets the active scope replace an existing tag, drops name whenever a query carries a tag, and keeps caller config unmutated", async () => {
     const pool = wrapPgPool(new FakeQueuingPool());
 
     const originalConfig: PgQueryConfig = {
@@ -275,7 +275,8 @@ describe("wrapPgPool()", () => {
       id: "usr_prep",
     });
 
-    // Already tagged (e.g. Drizzle 1.x .comment()): never double-tagged, and drops `name`.
+    // Tagged for another actor (e.g. a reused Drizzle 1.x .comment(auditComment())): the active
+    // scope replaces the tag (exactly one tag is sent), and `name` is dropped.
     const preTagged = tagSql("UPDATE invoice SET status = $1", {
       actor: { type: "user", id: "usr_drizzle_comment" },
     });
@@ -289,7 +290,10 @@ describe("wrapPgPool()", () => {
       await pool.query(preTaggedConfig);
     });
     expect(preTaggedConfig.name).toBe("pre_upd");
-    expect(pool.client.queries[1]?.text).toBe(preTagged);
+    expect(preTaggedConfig.text).toBe(preTagged);
+    expect(pool.client.queries[1]?.text).toBe(
+      tagSql("UPDATE invoice SET status = $1", { actor: { type: "user", id: "usr_outer" } }),
+    );
     expect(pool.client.queries[1]?.name).toBeUndefined();
     expect((pool.client.queries[1]?.raw as PgQueryConfig | undefined)?.rowMode).toBe("array");
 
@@ -305,7 +309,7 @@ describe("wrapPgPool()", () => {
     expect(isTagged(pool.client.queries[3]?.text ?? "")).toBe(false);
   });
 
-  it("drops name on pre-tagged queries on checked-out clients (inside and outside a scope)", async () => {
+  it("retags pre-tagged queries for the active scope and drops name on checked-out clients (inside and outside a scope)", async () => {
     const pool = wrapPgPool(new FakeQueuingPool());
     const client = await pool.connect();
 
@@ -314,23 +318,47 @@ describe("wrapPgPool()", () => {
     });
     const cfg: PgQueryConfig = { text: preTagged, name: "drizzle_v1_prep" };
 
-    // Inside a scope, with Drizzle 1.x's (config, params) two-arg call shape.
+    // Inside a scope, with Drizzle 1.x's (config, params) two-arg call shape: the scope wins.
     await audit.as({ type: "user", id: "usr_outer" }, async () => {
       await client.query(cfg, ["paid", 1]);
     });
 
-    // Outside any scope.
+    // Outside any scope: the explicit tag is kept.
     await client.query(cfg, ["void", 2]);
     pool.release();
 
     expect(cfg.name).toBe("drizzle_v1_prep");
     expect(pool.client.queries).toHaveLength(2);
-    expect(pool.client.queries[0]?.text).toBe(preTagged);
+    expect(pool.client.queries[0]?.text).toBe(
+      tagSql("UPDATE invoice SET status = $1 WHERE id = $2", {
+        actor: { type: "user", id: "usr_outer" },
+      }),
+    );
     expect(pool.client.queries[0]?.name).toBeUndefined();
     expect(pool.client.queries[0]?.values).toEqual(["paid", 1]);
     expect(pool.client.queries[1]?.text).toBe(preTagged);
     expect(pool.client.queries[1]?.name).toBeUndefined();
     expect(pool.client.queries[1]?.values).toEqual(["void", 2]);
+  });
+
+  it("sends a statement tagged for the active scope unchanged and retags a merged comment for another actor, keeping its other keys", async () => {
+    const pool = wrapPgPool(new FakeQueuingPool());
+    const dave = { type: "user", id: "dave" } as const;
+    const otherTag = encodeScope({ actor: { type: "service", id: "svc_other" } });
+    const merged = `UPDATE invoice SET status = 'void' /*traceparent='00-ab-cd-01',auditstream='${otherTag}'*/`;
+
+    await audit.as(dave, async () => {
+      await pool.query(tagSql("SELECT current_query()"));
+      await pool.query(merged);
+    });
+
+    const own = pool.client.queries[0]?.text ?? "";
+    expect(own).toBe(tagSql("SELECT current_query()", { actor: dave }));
+    expect(own.match(/auditstream='/g)).toHaveLength(1);
+    const retagged = pool.client.queries[1]?.text ?? "";
+    expect(decodeScope(retagged).actor).toEqual(dave);
+    expect(retagged.match(/auditstream='/g)).toHaveLength(1);
+    expect(retagged).toContain("/*traceparent='00-ab-cd-01'*/");
   });
 
   it("preserves prototype-inherited fields, handles frozen/null-prototype configs, prepared-only configs, and one-shot pool decisions", async () => {
@@ -705,13 +733,21 @@ describe("wrapPgPool()", () => {
       values: ["unscoped_cfg"],
       name: "unscoped_cfg_stmt",
     });
+    // Enqueued inside a scope: retagged for that scope at pool.query() entry, not for the releaser.
+    const queuedInScope = audit.as({ type: "user", id: "usr_entry" }, () =>
+      pool.query({ text: preTagged, values: ["entry"], name: "entry_stmt" }),
+    );
 
     await audit.as({ type: "user", id: "usr_intruder" }, async () => {
       pool.release();
-      await Promise.all([queuedPreTagged, queuedUntagged]);
+      await Promise.all([queuedPreTagged, queuedUntagged, queuedInScope]);
     });
 
-    expect(pool.client.queries).toHaveLength(2);
+    expect(pool.client.queries).toHaveLength(3);
+    expect(pool.client.queries[2]?.text).toBe(
+      tagSql("UPDATE invoice SET status = $1", { actor: { type: "user", id: "usr_entry" } }),
+    );
+    expect(pool.client.queries[2]?.name).toBeUndefined();
     expect(pool.client.queries[0]?.text).toBe(preTagged);
     expect(pool.client.queries[0]?.name).toBeUndefined();
     expect(decodeScope(pool.client.queries[0]?.text ?? "").actor).toEqual({

@@ -84,8 +84,16 @@ await audit.as({ type: "user", id: "usr_42" }, async () => {
 ```
 
 - `@auditstream/node/pg` — `wrapPgPool()` for `node-postgres` (`pg.Pool`) and Neon WebSocket (`@neondatabase/serverless` `Pool`); reads the actor at `pool.query()` entry, preserves `AsyncLocalStorage` across queued `pool.connect()` callbacks, and drops `name` on tagged queries to prevent prepared-statement cache leaks.
-- `@auditstream/node/postgres-js` — `wrapPostgresJs()` for `postgres.js`; tags `sql.unsafe()` across `sql.begin()`, nested `savepoint()`, and `sql.reserve()`, forcing `prepare: false` on tagged queries. Tagged-template calls (`` sql`...` ``) pass through untagged (record `actor = NULL`), so use `sql.unsafe()` or a query builder that compiles to `unsafe()`.
-- `@auditstream/node/neon-http` — `wrapNeonHttp()` for `@neondatabase/serverless` `neon()`; tags `sql.query()` and array-form `sql.transaction([sql.query(...)])` batches. Tagged-template calls (`` sql`...` ``) and callback-form `sql.transaction((txn) => ...)` pass through untagged (record `actor = NULL`), so use `sql.query()` and array-form transactions.
+- `@auditstream/node/postgres-js` — `wrapPostgresJs()` for `postgres.js`; tags `sql.unsafe()` across `sql.begin()`, nested `savepoint()`, and `sql.reserve()`, forcing `prepare: false` on tagged queries. Tagged-template calls (`` sql`...` ``) pass through untouched, so they record `actor = NULL`, or the actor of a tag already in their text; use `sql.unsafe()` or a query builder that compiles to `unsafe()`.
+- `@auditstream/node/neon-http` — `wrapNeonHttp()` for `@neondatabase/serverless` `neon()`; tags `sql.query()` and array-form `sql.transaction([sql.query(...)])` batches. Tagged-template calls (`` sql`...` ``) and callback-form `sql.transaction((txn) => ...)` pass through untouched, so they record `actor = NULL`, or the actor of a tag already in their text; use `sql.query()` and array-form transactions.
+
+#### Actor precedence: the active scope wins
+
+- **Inside an `audit.as()` scope**, for every statement that the wrappers tag, exactly one valid `auditstream` key, for the active scope, ends the statement. The wrappers replace a tag written for another actor (for example by a Drizzle 1.x query prepared once with `.comment(auditComment())` and reused, or by a Drizzle query built before entering a nested `audit.as()`) and keep other sqlcommenter keys such as `traceparent`. A statement already tagged for the active scope, in a comment that follows whitespace, is sent unchanged.
+- **The scope is read when the driver call is made.** A Drizzle query calls the driver when it is awaited, so it uses the scope it is awaited in; a lazy driver object such as `postgres.js` `sql.unsafe()` or Neon `sql.query()` reads the scope when it is created.
+- **Outside any scope**, a statement that already carries a tag keeps it; the wrappers still drop `name` or force `prepare: false`. `tagSql()` used without a wrapper also keeps an existing tag.
+- **To attribute a statement to another actor inside a scope**, run it in a nested `audit.as()` instead of writing your own comment.
+- **A trailing SQL comment is an assertion by the application, not authentication.** The capture triggers record the actor that the final comment names, unless a transaction-local `set_config('auditstream.actor', ...)` actor is set, which takes priority; neither is verified by the database. Treat `actor_source = 'comment'` and `actor_source = 'set_config'` as the application's claim, and never build SQL comments from untrusted input.
 
 ### Record history and activity queries (`audit.history`, `audit.query`)
 
