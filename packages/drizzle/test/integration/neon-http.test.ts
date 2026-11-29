@@ -1,4 +1,4 @@
-import { audit, setConfigValue } from "@auditstream/node";
+import { audit, decodeScope, encodeScope, setConfigValue, tagSql } from "@auditstream/node";
 import {
   createTestDatabase,
   type NeonProxyInstance,
@@ -10,11 +10,12 @@ import { neon, neonConfig } from "@neondatabase/serverless";
 import { eq as eq045 } from "drizzle-orm";
 import { drizzle as drizzle045 } from "drizzle-orm/neon-http";
 import { integer as int045, pgTable as pgTable045, text as text045 } from "drizzle-orm/pg-core";
-import { eq as eqV1 } from "drizzle-orm-v1";
+import { eq as eqV1, sql as sqlV1 } from "drizzle-orm-v1";
 import { drizzle as drizzleV1 } from "drizzle-orm-v1/neon-http";
 import { integer as intV1, pgTable as pgTableV1, text as textV1 } from "drizzle-orm-v1/pg-core";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { auditComment } from "../../src/index.js";
 import { wrapNeonHttp } from "../../src/neon-http.js";
 
 const invoice045 = pgTable045("invoice", {
@@ -194,5 +195,125 @@ describe("wrapNeonHttp() + Drizzle 0.45 and 1.x Neon HTTP integration", () => {
       expect(row.actor_source).toBe("comment");
       expect(row.actor_id).toBe(`nhc_${row.pk - 100}`);
     }
+  });
+
+  it("inside a scope, the active actor replaces an existing tag for sql.query(), array-form sql.transaction([...]), and a prepared Drizzle 1.x query", async () => {
+    const startId = await resetAuditState();
+    const sql = wrapNeonHttp(neon(proxy.urlFor(db.database)));
+    const orm = drizzleV1({ client: sql });
+    const user = (id: string) => ({ type: "user" as const, id });
+    const update = "UPDATE invoice SET status = $1 WHERE id = $2";
+    const otherTag = encodeScope({ actor: user("nhr_other") });
+    const mergedFor = (id: number) =>
+      `UPDATE invoice SET status = 'merged' WHERE id = ${id} /*traceparent='00-ab-cd-01',auditstream='${otherTag}'*/`;
+
+    await sql.query(
+      "INSERT INTO invoice (id, status) SELECT g, 'open' FROM generate_series(200, 209) g",
+    );
+
+    // Text tagged for another actor, sent with sql.query() inside bob's scope.
+    await audit.as(user("nhr_bob"), () =>
+      sql.query(tagSql(update, { actor: user("nhr_alice") }), ["paid", 200]),
+    );
+    // Built in carol's scope, sent from a nested ai_agent scope acting on her behalf.
+    await audit.as(user("nhr_carol"), async () => {
+      const builtAsCarol = tagSql(update);
+      await audit.as({ type: "ai_agent", id: "nhr_agent", onBehalfOf: user("nhr_carol") }, () =>
+        sql.query(builtAsCarol, ["approved", 201]),
+      );
+    });
+    // A merged sqlcommenter comment that names another actor.
+    await audit.as(user("nhr_dave"), () => sql.query(mergedFor(202)));
+    // Array-form transaction mixing a tag for another actor, the scope's own tag, and a merged comment.
+    await audit.as(user("nhr_erin"), () =>
+      sql.transaction([
+        sql.query(tagSql(update, { actor: user("nhr_alice") }), ["tx", 203]),
+        sql.query(tagSql(update), ["tx", 204]),
+        sql.query(mergedFor(205)),
+      ]),
+    );
+    // Drizzle 1.x: a lazily prepared .comment(auditComment()) query built by frank, reused by grace.
+    // biome-ignore lint/suspicious/noExplicitAny: Drizzle 1.x prepared query
+    let markPaid: any;
+    const pay = (id: number): Promise<unknown> => {
+      markPaid ??= orm
+        .update(invoiceV1)
+        .set({ status: "paid" })
+        .where(eqV1(invoiceV1.id, sqlV1.placeholder("id")))
+        .comment(auditComment())
+        .prepare("nhr_mark_paid");
+      return markPaid.execute({ id });
+    };
+    await audit.as(user("nhr_frank"), () => pay(206));
+    await audit.as(user("nhr_grace"), () => pay(207));
+    // Outside any scope an explicit tag is kept.
+    await sql.query(tagSql(update, { actor: user("nhr_svc") }), ["kept", 208]);
+
+    // What the server ran: the scope's own tag unchanged; a retagged merged comment keeps traceparent.
+    const currentQuery = async (text: string): Promise<string> =>
+      ((await sql.query(text)) as Array<{ q: string }>)[0]?.q ?? "";
+    const own = tagSql("SELECT current_query() AS q", { actor: user("nhr_heidi") });
+    expect(await audit.as(user("nhr_heidi"), () => currentQuery(own))).toBe(own);
+    const ran = await audit.as(user("nhr_ivan"), () =>
+      currentQuery(
+        `SELECT current_query() AS q /*traceparent='00-ab-cd-01',auditstream='${otherTag}'*/`,
+      ),
+    );
+    expect(ran.match(/auditstream='/g)).toHaveLength(1);
+    expect(ran).toContain("/*traceparent='00-ab-cd-01'*/");
+    expect(decodeScope(ran).actor).toEqual(user("nhr_ivan"));
+
+    const rows = await adminClient.query(
+      `SELECT (record_id->>'id')::int AS pk, actor->>'id' AS actor_id,
+              actor->'onBehalfOf'->>'id' AS obo, actor_source
+         FROM auditstream.changes
+        WHERE id > $1 AND table_name = 'invoice' AND op = 'UPDATE'
+        ORDER BY id ASC`,
+      [startId],
+    );
+    expect(rows.rows).toEqual([
+      { pk: 200, actor_id: "nhr_bob", obo: null, actor_source: "comment" },
+      { pk: 201, actor_id: "nhr_agent", obo: "nhr_carol", actor_source: "comment" },
+      { pk: 202, actor_id: "nhr_dave", obo: null, actor_source: "comment" },
+      { pk: 203, actor_id: "nhr_erin", obo: null, actor_source: "comment" },
+      { pk: 204, actor_id: "nhr_erin", obo: null, actor_source: "comment" },
+      { pk: 205, actor_id: "nhr_erin", obo: null, actor_source: "comment" },
+      { pk: 206, actor_id: "nhr_frank", obo: null, actor_source: "comment" },
+      { pk: 207, actor_id: "nhr_grace", obo: null, actor_source: "comment" },
+      { pk: 208, actor_id: "nhr_svc", obo: null, actor_source: "comment" },
+    ]);
+  });
+
+  it("36 concurrent scopes sending text tagged for another actor, alone and in array-form transactions, produce zero wrong actors", async () => {
+    const startId = await resetAuditState();
+    const sql = wrapNeonHttp(neon(proxy.urlFor(db.database)));
+    const ids = Array.from({ length: 36 }, (_, i) => i);
+    // Built once, outside any request scope, for an actor that never runs it.
+    const tagged = tagSql("UPDATE invoice SET status = $1 WHERE id = $2", {
+      actor: { type: "service", id: "nhrc_builder" },
+    });
+
+    await sql.query(
+      "INSERT INTO invoice (id, status) SELECT g, 'seed' FROM generate_series(300, 399) g",
+    );
+    await Promise.all(
+      ids.map((i) =>
+        audit.as({ type: "user", id: `nhrc_${i}` }, async () => {
+          await sleep((i * 7) % 13);
+          await sql.query(tagged, [`single_${i}`, 300 + i]);
+          await sleep((i * 5) % 7);
+          await sql.transaction([sql.query(tagged, [`tx_${i}`, 350 + i])]);
+        }),
+      ),
+    );
+
+    const rows = (await fetchInvoiceRows(startId)).filter((r) => r.op === "UPDATE");
+    expect(rows).toHaveLength(72);
+    const wrong = rows.filter(
+      (r) =>
+        r.actor_source !== "comment" ||
+        r.actor_id !== `nhrc_${r.pk >= 350 ? r.pk - 350 : r.pk - 300}`,
+    );
+    expect(wrong).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { audit, setConfigValue } from "@auditstream/node";
+import { audit, encodeScope, setConfigValue, tagSql } from "@auditstream/node";
 import {
   createTestDatabase,
   type NeonProxyInstance,
@@ -24,6 +24,7 @@ import { drizzle as drizzlePostgresJsV1 } from "drizzle-orm-v1/postgres-js";
 import pg from "pg";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { auditComment } from "../../../src/index.js";
 import { wrapPgPool } from "../../../src/pg.js";
 import { wrapPostgresJs } from "../../../src/postgres-js.js";
 import { invoice as invoiceV1, lineItem as lineItemV1 } from "../../fixtures/engine/v1/schema.js";
@@ -312,6 +313,85 @@ async function assertNoTaggedPreparedStatementsPostgresJs(
   expect(leaked).toEqual([]);
 }
 
+interface SessionCheck {
+  /** Backend PIDs of the sessions inspected, one per pooled connection. */
+  readonly pids: number[];
+  /** Backend PIDs that the server reports for the pool's application_name while all are held. */
+  readonly serverPids: number[];
+  /** Prepared statements carrying an auditstream tag, across all inspected sessions. */
+  readonly tagged: string[];
+}
+
+async function listAppBackends(admin: pg.Client, applicationName: string): Promise<number[]> {
+  const res = await admin.query<{ pid: number }>(
+    "SELECT pid FROM pg_stat_activity WHERE application_name = $1 AND datname = current_database()",
+    [applicationName],
+  );
+  return res.rows.map((r) => r.pid);
+}
+
+/** Holds every pooled pg connection at once, so no session is missed, and reads its prepared statements. */
+async function checkEveryPgSession(
+  pool: pg.Pool,
+  size: number,
+  admin: pg.Client,
+  applicationName: string,
+): Promise<SessionCheck> {
+  const clients = await Promise.all(Array.from({ length: size }, () => pool.connect()));
+  try {
+    const perSession = await Promise.all(
+      clients.map(async (client) => ({
+        pid: (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid,
+        statements: (
+          await client.query<{ statement: string }>("SELECT statement FROM pg_prepared_statements")
+        ).rows,
+      })),
+    );
+    return {
+      pids: perSession.map((s) => Number(s.pid)),
+      serverPids: await listAppBackends(admin, applicationName),
+      tagged: perSession.flatMap((s) =>
+        s.statements.map((r) => r.statement).filter((t) => t.includes("auditstream=")),
+      ),
+    };
+  } finally {
+    for (const client of clients) {
+      client.release();
+    }
+  }
+}
+
+/** Reserves every pooled postgres.js connection at once and reads its prepared statements. */
+async function checkEveryPostgresJsSession(
+  sqlClient: ReturnType<typeof postgres>,
+  size: number,
+  admin: pg.Client,
+  applicationName: string,
+): Promise<SessionCheck> {
+  const reserved = await Promise.all(Array.from({ length: size }, () => sqlClient.reserve()));
+  try {
+    const perSession = await Promise.all(
+      reserved.map(async (conn) => ({
+        pid: (await conn.unsafe<Array<{ pid: number }>>("SELECT pg_backend_pid() AS pid"))[0]?.pid,
+        statements: await conn.unsafe<Array<{ statement: string }>>(
+          "SELECT statement FROM pg_prepared_statements",
+        ),
+      })),
+    );
+    return {
+      pids: perSession.map((s) => Number(s.pid)),
+      serverPids: await listAppBackends(admin, applicationName),
+      tagged: perSession.flatMap((s) =>
+        s.statements.map((r) => r.statement).filter((t) => t.includes("auditstream=")),
+      ),
+    };
+  } finally {
+    for (const conn of reserved) {
+      conn.release();
+    }
+  }
+}
+
 describe("@auditstream/drizzle on real engine-generated migrations (0.45 and 1.x)", () => {
   let db045: TestDatabase;
   let dbV1: TestDatabase;
@@ -471,6 +551,203 @@ describe("@auditstream/drizzle on real engine-generated migrations (0.45 and 1.x
           }
         });
       }
+    });
+  }
+
+  for (const driver of ["pg", "postgres.js"] as const) {
+    it(`${driver}: the active audit.as() scope replaces an existing auditstream tag (Drizzle 1.x)`, async () => {
+      const startId = await resetDataAndGetCursor(adminV1);
+      const user = (id: string) => ({ type: "user" as const, id });
+      // One session per driver, so the prepared-statement check below reads the session that ran
+      // every statement (pg_prepared_statements is per session).
+      const pool = wrapPgPool(new pg.Pool({ connectionString: dbV1.appUrl, max: 1 }));
+      const sqlJs = wrapPostgresJs(postgres(dbV1.appUrl, { max: 1, onnotice: () => {} }));
+      // biome-ignore lint/suspicious/noExplicitAny: Drizzle 1.x node-postgres or postgres.js database
+      const orm: any =
+        driver === "pg" ? drizzlePgV1({ client: pool }) : drizzlePostgresJsV1({ client: sqlJs });
+      const currentQuery = async (text: string): Promise<string> =>
+        driver === "pg"
+          ? ((await pool.query<{ q: string }>(text)).rows[0]?.q ?? "")
+          : ((await sqlJs.unsafe<Array<{ q: string }>>(text))[0]?.q ?? "");
+
+      try {
+        await orm
+          .insert(invoiceV1)
+          .values([1, 2, 3, 4, 5, 6].map((id) => ({ id, status: "open" })));
+        // Lazily prepared statement: built (and tagged by auditComment()) as alice, reused by bob.
+        // biome-ignore lint/suspicious/noExplicitAny: Drizzle 1.x prepared query
+        let markPaid: any;
+        const pay = (id: number): Promise<unknown> => {
+          markPaid ??= orm
+            .update(invoiceV1)
+            .set({ status: "paid" })
+            .where(eqV1(invoiceV1.id, sqlV1.placeholder("id")))
+            .comment(auditComment())
+            .prepare("mark_paid");
+          return markPaid.execute({ id });
+        };
+        await audit.as(user("alice"), () => pay(1));
+        await audit.as(user("bob"), () => pay(2));
+        // Query built as carol, awaited inside a nested ai_agent scope acting on her behalf.
+        await audit.as(user("carol"), async () => {
+          const q = orm
+            .update(invoiceV1)
+            .set({ status: "approved" })
+            .where(eqV1(invoiceV1.id, 3))
+            .comment(auditComment());
+          await audit.as(
+            { type: "ai_agent", id: "billing-agent", onBehalfOf: user("carol") },
+            () => q,
+          );
+        });
+        // A tag for another actor written into raw SQL and into a Drizzle 1.x string comment.
+        const otherTag = `auditstream='${encodeScope({ actor: user("someone_else") })}'`;
+        await audit.as(user("dave"), () =>
+          orm.execute(sqlV1.raw(`UPDATE invoice SET status = 'void' WHERE id = 4 /*${otherTag}*/`)),
+        );
+        await audit.as(user("erin"), () =>
+          orm
+            .update(invoiceV1)
+            .set({ status: "held" })
+            .where(eqV1(invoiceV1.id, 5))
+            .comment(otherTag),
+        );
+        // The scope's own tag written right after `RETURNING *`: readers skip a comment whose `/*`
+        // directly follows `*`, so the wrapper re-appends the tag after a space.
+        const graceTag = `auditstream='${encodeScope({ actor: user("grace") })}'`;
+        await audit.as(user("grace"), () =>
+          orm.execute(
+            sqlV1.raw(`UPDATE invoice SET status = 'ret' WHERE id = 6 RETURNING */*${graceTag}*/`),
+          ),
+        );
+        // Already tagged for the active scope: sent unchanged with exactly one auditstream key.
+        const own = await audit.as(user("frank"), () =>
+          currentQuery(tagSql("SELECT current_query() AS q")),
+        );
+        expect(own.match(/auditstream='/g)).toHaveLength(1);
+        if (driver === "pg") {
+          await assertNoTaggedPreparedStatementsPg(pool);
+        } else {
+          await assertNoTaggedPreparedStatementsPostgresJs(sqlJs);
+        }
+      } finally {
+        await pool.end();
+        await sqlJs.end();
+      }
+
+      const rows = await adminV1.query(
+        `SELECT (record_id->>'id')::int AS pk, actor->>'id' AS actor_id,
+                actor->'onBehalfOf'->>'id' AS obo, actor_source
+           FROM auditstream.changes
+          WHERE id > $1 AND table_name = 'invoice' AND op = 'UPDATE'
+          ORDER BY id ASC`,
+        [startId],
+      );
+      expect(rows.rows).toEqual([
+        { pk: 1, actor_id: "alice", obo: null, actor_source: "comment" },
+        { pk: 2, actor_id: "bob", obo: null, actor_source: "comment" },
+        { pk: 3, actor_id: "billing-agent", obo: "carol", actor_source: "comment" },
+        { pk: 4, actor_id: "dave", obo: null, actor_source: "comment" },
+        { pk: 5, actor_id: "erin", obo: null, actor_source: "comment" },
+        { pk: 6, actor_id: "grace", obo: null, actor_source: "comment" },
+      ]);
+    });
+  }
+
+  for (const driver of ["pg", "postgres.js"] as const) {
+    it(`${driver}: 36 concurrent scopes over a pool of 4 record their own actor for a shared prepared query and a statement tagged for another actor, with no tagged prepared statement on any pooled session (Drizzle 1.x)`, async () => {
+      const startId = await resetDataAndGetCursor(adminV1);
+      const scopes = 36;
+      const poolSize = 4;
+      const applicationName = `retag_concurrent_${driver === "pg" ? "pg" : "postgres_js"}`;
+      // Idle timeouts off: the sessions inspected after the run are the ones that ran it.
+      const pool = wrapPgPool(
+        new pg.Pool({
+          connectionString: dbV1.appUrl,
+          max: poolSize,
+          idleTimeoutMillis: 0,
+          application_name: applicationName,
+        }),
+      );
+      const sqlJs = wrapPostgresJs(
+        postgres(dbV1.appUrl, {
+          max: poolSize,
+          idle_timeout: 0,
+          onnotice: () => {},
+          connection: { application_name: applicationName },
+        }),
+      );
+      // biome-ignore lint/suspicious/noExplicitAny: Drizzle 1.x node-postgres or postgres.js database
+      const orm: any =
+        driver === "pg" ? drizzlePgV1({ client: pool }) : drizzlePostgresJsV1({ client: sqlJs });
+      // Lazily prepared: whichever scope gets here first builds it, tagged for that scope's actor.
+      // biome-ignore lint/suspicious/noExplicitAny: Drizzle 1.x prepared query
+      let markPaid: any;
+      const pay = (id: number): Promise<unknown> => {
+        markPaid ??= orm
+          .update(invoiceV1)
+          .set({ status: "paid" })
+          .where(eqV1(invoiceV1.id, sqlV1.placeholder("id")))
+          .comment(auditComment())
+          .prepare("retag_concurrent_mark_paid");
+        return markPaid.execute({ id });
+      };
+      // Built once, outside any request scope, for an actor that never runs it.
+      const taggedForOther = tagSql("UPDATE invoice SET status = $1 WHERE id = $2", {
+        actor: { type: "service", id: "retag_builder" },
+      });
+      const runTaggedForOther = (status: string, id: number): Promise<unknown> =>
+        driver === "pg"
+          ? pool.query({ text: taggedForOther, values: [status, id], name: "retag_concurrent_raw" })
+          : sqlJs.unsafe(taggedForOther, [status, id], { prepare: true });
+      let sessions: SessionCheck;
+
+      try {
+        await orm.insert(invoiceV1).values(
+          Array.from({ length: scopes }, (_, i) => [
+            { id: 1 + i, status: "open" },
+            { id: 101 + i, status: "open" },
+          ]).flat(),
+        );
+        await Promise.all(
+          Array.from({ length: scopes }, (_, i) =>
+            audit.as({ type: "user", id: `conc_${i}` }, async () => {
+              await sleep((i * 7) % 11);
+              await pay(1 + i);
+              await sleep((i * 5) % 7);
+              await runTaggedForOther(`raw_${i}`, 101 + i);
+            }),
+          ),
+        );
+        sessions =
+          driver === "pg"
+            ? await checkEveryPgSession(pool, poolSize, adminV1, applicationName)
+            : await checkEveryPostgresJsSession(sqlJs, poolSize, adminV1, applicationName);
+      } finally {
+        await pool.end();
+        await sqlJs.end();
+      }
+
+      const rows = await adminV1.query<{ pk: number; actor_id: string; actor_source: string }>(
+        `SELECT (record_id->>'id')::int AS pk, actor->>'id' AS actor_id, actor_source
+           FROM auditstream.changes
+          WHERE id > $1 AND table_name = 'invoice' AND op = 'UPDATE'
+          ORDER BY id ASC`,
+        [startId],
+      );
+      expect(rows.rows).toHaveLength(scopes * 2);
+      const wrong = rows.rows.filter(
+        (r) =>
+          r.actor_source !== "comment" ||
+          r.actor_id !== `conc_${r.pk > 100 ? r.pk - 101 : r.pk - 1}`,
+      );
+      expect(wrong).toEqual([]);
+      // Every pooled session was inspected (the pool held exactly these backends) and none holds a
+      // prepared statement with an auditstream tag.
+      expect(sessions.pids).toHaveLength(poolSize);
+      expect(new Set(sessions.pids).size).toBe(poolSize);
+      expect([...sessions.serverPids].sort()).toEqual([...sessions.pids].sort());
+      expect(sessions.tagged).toEqual([]);
     });
   }
 

@@ -24,6 +24,21 @@ export type SqlCommenterValues = Record<string, SqlCommenterValue>;
  * - Throws an `AuditstreamError` if `extra` already defines an `auditstream` key.
  * - Reads the active actor when called, so build the query inside the `audit.as()` scope.
  *
+ * ### Precedence and trust
+ *
+ * - **The active scope wins.** Driver wrappers replace an `auditComment()` tag built for another
+ *   actor (for example a query prepared once and reused across requests, or built before entering
+ *   a nested `audit.as()` scope) with the tag of the scope that runs the query, and keep the other
+ *   keys. Outside any scope the tag is sent as is.
+ * - **Without a driver wrapper** the comment is sent as built, so build the query inside the scope
+ *   that runs it and never reuse or prepare it across scopes.
+ * - **To attribute a statement to another actor inside a scope**, run it in a nested `audit.as()`;
+ *   a different comment does not change the recorded actor.
+ * - **A trailing SQL comment is an assertion by the application, not authentication.** The capture
+ *   triggers record the actor that the final comment names, unless a transaction-local
+ *   `set_config('auditstream.actor', ...)` actor is set, which takes priority; neither is verified
+ *   by the database, so never build `.comment()` text from untrusted input.
+ *
  * ### Which Drizzle 1.x calls accept `.comment()`
  *
  * - `db.select(...).comment(auditComment())`
@@ -47,8 +62,8 @@ export type SqlCommenterValues = Record<string, SqlCommenterValue>;
  *
  * For those paths, use a driver wrapper (`@auditstream/node/pg`, `@auditstream/node/postgres-js`,
  * or `@auditstream/node/neon-http`, also re-exported from `@auditstream/drizzle/*` for backwards
- * compatibility); wrappers inspect `isTagged()` to avoid double-tagging statements already tagged
- * by `auditComment()` while still disabling server-side named prepared statements
+ * compatibility); wrappers send a statement already tagged by `auditComment()` for the active scope
+ * unchanged (never tagging twice) while still disabling server-side named prepared statements
  * (`prepare: false` / dropping `name`).
  */
 export function auditComment(extra?: Readonly<SqlCommenterValues>): SqlCommenterValues {

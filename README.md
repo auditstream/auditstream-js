@@ -64,6 +64,8 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 );
 ```
 
+The active scope wins: inside `audit.as()`, the driver wrappers replace an `auditstream` tag written for another actor (for example by a reused Drizzle query) with the active scope's tag, so exactly one valid `auditstream` key ends the statement and explicit attribution inside a scope must use a nested `audit.as()`. The scope is read when the driver call is made (a Drizzle query calls the driver when it is awaited). A trailing SQL comment is an assertion by the application, not authentication. See [Actor precedence](packages/node/README.md#actor-precedence-the-active-scope-wins).
+
 See each package's README or the [TypeScript SDK docs](https://auditstream.dev/docs/typescript/) for [Prisma](https://auditstream.dev/docs/typescript/prisma/), [Drizzle](https://auditstream.dev/docs/typescript/drizzle/), [Next.js](https://auditstream.dev/docs/typescript/nextjs/), [Express & Hono](https://auditstream.dev/docs/typescript/http/), `audit.log()`, and `audit.query()` guides.
 
 ## Examples

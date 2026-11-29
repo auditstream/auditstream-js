@@ -244,11 +244,12 @@ describe("wrapPostgresJs() + Drizzle postgres.js integration", () => {
         });
       }
 
-      // Pre-tagged SQL executed inside AND outside an active scope also disables prepare.
+      // Pre-tagged SQL executed inside AND outside an active scope also disables prepare; inside a
+      // scope the active scope replaces the existing tag, outside any scope the tag is kept.
       const preTaggedInside = tagSql("UPDATE invoice SET status = $1 WHERE id = $2", {
         actor: { type: "service", id: "v1_pre_inside" },
       });
-      await audit.as({ type: "user", id: "v1_outer_ignored" }, () =>
+      await audit.as({ type: "user", id: "v1_outer_scope" }, () =>
         sql.unsafe(preTaggedInside, ["inside", 600], { prepare: true }),
       );
 
@@ -280,7 +281,7 @@ describe("wrapPostgresJs() + Drizzle postgres.js integration", () => {
     for (let i = 0; i < 40; i += 1) {
       expect(updates[i]).toEqual({ actor_id: `v1_prep_${i}`, actor_source: "comment" });
     }
-    expect(updates[40]).toEqual({ actor_id: "v1_pre_inside", actor_source: "comment" });
+    expect(updates[40]).toEqual({ actor_id: "v1_outer_scope", actor_source: "comment" });
     expect(updates[41]).toEqual({ actor_id: "v1_pre_outside", actor_source: "comment" });
   });
 

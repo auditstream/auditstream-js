@@ -192,7 +192,7 @@ describe("wrapPostgresJs()", () => {
     expect(call?.queryOptions).toEqual({ prepare: false, simple: false });
   });
 
-  it("leaves untagged calls intact and forces prepare: false on pre-tagged SQL without double-tagging", async () => {
+  it("leaves untagged calls intact, retags pre-tagged SQL inside a scope, and forces prepare: false on pre-tagged SQL", async () => {
     const raw = createFakePostgresJs();
     const sql = wrapPostgresJs(raw);
     const opts: PostgresJsUnsafeOptions = { prepare: true, simple: false };
@@ -202,8 +202,8 @@ describe("wrapPostgresJs()", () => {
     await sql.unsafe("SELECT $1", [1]);
     await sql.unsafe("SELECT 1", [], opts);
 
-    // Already tagged SQL (for example from Drizzle 1.x .comment()): not double-tagged,
-    // but prepare: false is enforced both inside and outside an active scope.
+    // Already tagged SQL (for example from Drizzle 1.x .comment()): the active scope replaces the
+    // tag, the tag is kept outside any scope, and prepare: false is enforced in both cases.
     const preTagged = tagSql("UPDATE invoice SET status = $1", {
       actor: { type: "service", id: "pre_tagged" },
     });
@@ -226,7 +226,9 @@ describe("wrapPostgresJs()", () => {
     expect(raw.calls[2]?.query).toBe("SELECT 1");
     expect(raw.calls[2]?.queryOptions).toBe(opts);
 
-    expect(raw.calls[3]?.query).toBe(preTagged);
+    expect(raw.calls[3]?.query).toBe(
+      tagSql("UPDATE invoice SET status = $1", { actor: { type: "user", id: "outer_user" } }),
+    );
     expect(raw.calls[3]?.parameters).toEqual(["done"]);
     expect(raw.calls[3]?.queryOptions).toEqual({ prepare: false, simple: false });
 
@@ -281,7 +283,11 @@ describe("wrapPostgresJs()", () => {
     expect(raw.calls[1]?.parameters).toEqual([]);
     expect(raw.calls[1]?.queryOptions).toEqual({ prepare: false, simple: false });
 
-    expect(raw.calls[2]?.query).toBe(preTagged);
+    expect(raw.calls[2]?.query).toBe(
+      tagSql("UPDATE invoice SET status = 'void' WHERE id = 2", {
+        actor: { type: "user", id: "usr_outer_two_arg" },
+      }),
+    );
     expect(raw.calls[2]?.parameters).toEqual([]);
     expect(raw.calls[2]?.queryOptions).toEqual({ prepare: false, simple: false });
 
@@ -664,6 +670,26 @@ describe("wrapPostgresJs()", () => {
       expect(decodeScope(call.query).actor).toEqual({ type: "user", id: "tx_actor" });
       expect(call.queryOptions?.prepare).toBe(false);
     }
+  });
+
+  it("keeps SQL tagged for the active scope unchanged and lets a nested ai_agent scope replace the outer tag", async () => {
+    const raw = createFakePostgresJs();
+    const sql = wrapPostgresJs(raw);
+    const carol = { type: "user", id: "carol" } as const;
+    const agent = { type: "ai_agent", id: "billing-agent", onBehalfOf: carol } as const;
+
+    await audit.as(carol, async () => {
+      const builtAsCarol = tagSql("UPDATE invoice SET status = 'approved' WHERE id = 3");
+      await sql.unsafe(builtAsCarol);
+      await audit.as(agent, () => sql.unsafe(builtAsCarol));
+      expect(raw.calls[0]?.query).toBe(builtAsCarol);
+    });
+
+    expect(raw.calls[0]?.queryOptions).toEqual({ prepare: false });
+    const nested = raw.calls[1]?.query ?? "";
+    expect(decodeScope(nested).actor).toEqual(agent);
+    expect(nested.match(/auditstream='/g)).toHaveLength(1);
+    expect(raw.calls[1]?.queryOptions).toEqual({ prepare: false });
   });
 
   it("passes tagged-template calls through untouched", async () => {

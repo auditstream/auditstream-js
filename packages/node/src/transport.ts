@@ -378,9 +378,18 @@ function getOrEncodeCached(cached: CachedScopePayload): string {
   return cached.encoded;
 }
 
+interface BlockCommentSpan {
+  readonly start: number;
+  readonly end: number;
+  /** Closed and free of `/` in its body (the only shape the engine can read). */
+  readonly valid: boolean;
+}
+
 interface SqlTailInfo {
   readonly endsInLineComment: boolean;
   readonly trailingBlockCommentBody: string | null;
+  /** Block comments after the last SQL token (`--` comments may sit between them), in order. */
+  readonly trailingComments: readonly BlockCommentSpan[];
 }
 
 type ParsedCommentTag =
@@ -643,9 +652,9 @@ function isWithinTailWindow(sql: string, startIndex: number): boolean {
  */
 function scanSqlTail(sql: string): SqlTailInfo {
   const len = sql.length;
-  let lastCommentStart = -1;
-  let lastCommentEnd = -1;
-  let lastCommentValid = false;
+  let trailingComments: BlockCommentSpan[] = [];
+  let lastIsBlockComment = false;
+  let endsInLineComment = false;
 
   let i = 0;
   while (i < len) {
@@ -653,29 +662,31 @@ function scanSqlTail(sql: string): SqlTailInfo {
     if (ch === 0x3b || isSqlWhitespaceCode(ch)) {
       i += 1;
     } else if (isLineCommentStart(sql, i)) {
-      lastCommentValid = false;
+      lastIsBlockComment = false;
       const lineComment = skipLineComment(sql, i);
-      if (!lineComment.terminated) {
-        return { endsInLineComment: true, trailingBlockCommentBody: null };
-      }
+      endsInLineComment = !lineComment.terminated;
       i = lineComment.nextIndex;
     } else if (isBlockCommentStart(sql, i)) {
       const block = scanBlockComment(sql, i);
-      lastCommentStart = i;
-      lastCommentEnd = block.nextIndex;
-      lastCommentValid = block.closed && !block.hasSlashInBody;
+      const valid = block.closed && !block.hasSlashInBody;
+      trailingComments.push({ start: i, end: block.nextIndex, valid });
+      lastIsBlockComment = true;
       i = block.nextIndex;
     } else {
-      lastCommentValid = false;
+      if (trailingComments.length > 0) {
+        trailingComments = [];
+      }
+      lastIsBlockComment = false;
       i = skipNonCommentToken(sql, i, ch);
     }
   }
 
+  const last = lastIsBlockComment ? trailingComments.at(-1) : undefined;
   const trailingBlockCommentBody =
-    lastCommentValid && isWithinTailWindow(sql, lastCommentStart)
-      ? sql.slice(lastCommentStart + 2, lastCommentEnd - 2)
+    last?.valid && isWithinTailWindow(sql, last.start)
+      ? sql.slice(last.start + 2, last.end - 2)
       : null;
-  return { endsInLineComment: false, trailingBlockCommentBody };
+  return { endsInLineComment, trailingBlockCommentBody, trailingComments };
 }
 
 function endsWithBlockCommentClose(sql: string): boolean {
@@ -698,6 +709,34 @@ function hasAuditstreamMarkerInTail(sql: string): boolean {
 function hasLineCommentCandidate(sql: string): boolean {
   const lastBreak = Math.max(sql.lastIndexOf("\n"), sql.lastIndexOf("\r"));
   return sql.indexOf("--", lastBreak + 1) !== -1;
+}
+
+/**
+ * Cheap check that the text after the last SQL token can be a comment run. A run whose last
+ * element is a block comment ends with `*\/`; one whose last element is a `--` comment has `--`
+ * on the last line. Trailing whitespace and `;` are ignored in both cases. A `false` result means
+ * no comment follows the last token and the statement does not end inside a `--` comment.
+ */
+function mayEndWithCommentRun(sql: string): boolean {
+  if (endsWithBlockCommentClose(sql)) {
+    return true;
+  }
+  let end = sql.length;
+  while (end > 0) {
+    const code = codeAt(sql, end - 1);
+    if (code !== 0x3b && !isSqlWhitespaceCode(code)) {
+      break;
+    }
+    end -= 1;
+  }
+  // The last `--` must sit on the last line: no CR/LF between it and the last non-blank character.
+  const dash = end === 0 ? -1 : sql.lastIndexOf("--", end - 1);
+  if (dash === -1) {
+    return false;
+  }
+  const lf = sql.indexOf("\n", dash);
+  const cr = sql.indexOf("\r", dash);
+  return (lf === -1 || lf >= end) && (cr === -1 || cr >= end);
 }
 
 function extractTrailingCommentBody(sql: string): string | null {
@@ -826,6 +865,44 @@ function parseAuditstreamFromCommentBody(body: string): ParsedCommentTag {
     return strict;
   }
   return parseCommentPairs(body, true);
+}
+
+function splitCommentPairs(
+  body: string,
+  allowOtherBackslashEscapes: boolean,
+): Array<{ readonly key: string; readonly text: string }> | null {
+  const pairs: Array<{ readonly key: string; readonly text: string }> = [];
+  let i = 0;
+  while (i < body.length) {
+    const pair = readSqlcommenterPair(body, i, allowOtherBackslashEscapes);
+    if (pair === null) {
+      return null;
+    }
+    pairs.push({ key: pair.key, text: body.slice(i, pair.nextIndex) });
+    i = advancePastPairSeparator(body, pair.nextIndex);
+    if (i < 0) {
+      return null;
+    }
+  }
+  return pairs;
+}
+
+/**
+ * Returns the raw text of every non-`auditstream` pair of a sqlcommenter comment body that
+ * carries an `auditstream` key (valid or not), parsed in the same strict-then-escaped order as
+ * {@link parseAuditstreamFromCommentBody}; returns `null` for any other comment.
+ */
+function otherPairsOfTaggedComment(body: string): string[] | null {
+  const hasTag = (pairs: ReturnType<typeof splitCommentPairs>): boolean =>
+    pairs?.some((pair) => pair.key === "auditstream") === true;
+  let pairs = splitCommentPairs(body, false);
+  if (!hasTag(pairs) && body.includes("\\'")) {
+    pairs = splitCommentPairs(body, true);
+  }
+  if (pairs === null || !hasTag(pairs)) {
+    return null;
+  }
+  return pairs.filter((pair) => pair.key !== "auditstream").map((pair) => pair.text);
 }
 
 function parseHexDigit(code: number): number {
@@ -965,7 +1042,8 @@ function inspectSqlForTagging(sql: string): {
  * {@link AuditScope}.
  *
  * - Defaults `scope` to `audit.current()`.
- * - Returns `sql` unchanged when no scope is active or when `sql` is already tagged.
+ * - Returns `sql` unchanged when no scope is active or when `sql` is already tagged (for any
+ *   actor). The driver wrappers instead replace a tag that does not match the active scope.
  * - Never tags a statement twice; appends after any existing SQL comments.
  * - Throws {@link AuditstreamError} before building any SQL text when the scope is invalid
  *   or exceeds 512 UTF-8 bytes.
@@ -975,9 +1053,133 @@ export function tagSql(sql: string, scope: AuditScope | undefined = audit.curren
     return sql;
   }
   const { alreadyTagged, needsNewline } = inspectSqlForTagging(sql);
-  if (alreadyTagged) {
+  return alreadyTagged ? sql : appendTagComment(sql, scope, needsNewline);
+}
+
+/**
+ * Internal driver-wrapper helper: makes the active `scope` win over any existing tag.
+ *
+ * - Returns `sql` unchanged when the final trailing comment already carries `encodeScope(scope)`,
+ *   starts the statement or follows SQL whitespace, and no other comment in the trailing comment
+ *   run carries an `auditstream` key. (Database readers skip a final comment whose `/*` directly
+ *   follows `*`, as in `RETURNING *` + comment, so such a tag is replaced and re-appended.)
+ * - Otherwise removes every `auditstream` pair (valid or not) from the sqlcommenter comments that
+ *   end the statement, keeping their other keys (a comment left empty is removed), and appends
+ *   the scope's tag, so exactly one valid `auditstream` key ends the statement.
+ * - Leaves other comments untouched (look-alike text, mid-statement comments, comments with `/`);
+ *   the appended tag is always the trailing comment that the engine reads.
+ */
+export function retagSql(sql: string, scope: AuditScope): string {
+  if (!hasAuditstreamMarkerInTail(sql)) {
+    return tagSql(sql, scope);
+  }
+  // No comment can follow the last token, so there is no trailing `auditstream` key to replace and
+  // no `--` comment to end: append the tag exactly as tagSql() would, without the lexical scan.
+  if (!mayEndWithCommentRun(sql)) {
+    return appendTagComment(sql, scope, false);
+  }
+  const tail = scanSqlTail(sql);
+  const edits = findTagEdits(sql, tail.trailingComments);
+  const finalComment = tail.trailingComments.at(-1);
+  if (
+    edits.length === 1 &&
+    finalComment !== undefined &&
+    startsAfterSqlWhitespace(sql, finalComment.start) &&
+    carriesTag(tail.trailingBlockCommentBody, encodeScope(scope))
+  ) {
     return sql;
   }
+  const stripped = removeAuditstreamPairs(sql, edits);
+  const needsNewline = hasLineCommentCandidate(stripped) && scanSqlTail(stripped).endsInLineComment;
+  return appendTagComment(stripped, scope, needsNewline);
+}
+
+/** `true` when the comment at `start` begins the statement or follows a SQL whitespace character. */
+function startsAfterSqlWhitespace(sql: string, start: number): boolean {
+  return start === 0 || isSqlWhitespaceCode(codeAt(sql, start - 1));
+}
+
+interface TagEdit {
+  readonly span: BlockCommentSpan;
+  readonly kept: readonly string[];
+}
+
+function findTagEdits(sql: string, spans: readonly BlockCommentSpan[]): TagEdit[] {
+  const edits: TagEdit[] = [];
+  for (const span of spans) {
+    const kept = span.valid
+      ? otherPairsOfTaggedComment(sql.slice(span.start + 2, span.end - 2))
+      : null;
+    if (kept !== null) {
+      edits.push({ span, kept });
+    }
+  }
+  return edits;
+}
+
+function carriesTag(body: string | null, encoded: string): boolean {
+  const parsed = body === null ? null : parseAuditstreamFromCommentBody(body);
+  return parsed?.kind === "found" && parsed.value === encoded;
+}
+
+function removeAuditstreamPairs(sql: string, edits: readonly TagEdit[]): string {
+  let out = "";
+  let cursor = 0;
+  for (const { span, kept } of edits) {
+    if (kept.length > 0) {
+      out += `${sql.slice(cursor, span.start)}/*${kept.join(",")}*/`;
+      cursor = span.end;
+      continue;
+    }
+    const start = startOfDroppedComment(sql, cursor, span);
+    out += sql.slice(cursor, start);
+    // When the line break before the comment stays, drop the whitespace after the comment instead,
+    // so the text that followed it starts the next line as before.
+    cursor =
+      start > 0 && isNewlineCode(codeAt(sql, start - 1))
+        ? skipSqlWhitespace(sql, span.end)
+        : span.end;
+  }
+  return out + sql.slice(cursor);
+}
+
+function skipSqlWhitespace(sql: string, index: number): number {
+  let i = index;
+  while (i < sql.length && isSqlWhitespaceCode(codeAt(sql, i))) {
+    i += 1;
+  }
+  return i;
+}
+
+/**
+ * Returns where the text dropped with an emptied tag comment starts: the comment plus the SQL
+ * whitespace before it, but never before `floor`. When anything other than whitespace follows the
+ * comment (`;` or another comment), the back-scan stops at a line break, so the `CR`/`LF` that
+ * ends a preceding `--` comment stays and the text after it is not pulled into that comment.
+ */
+function startOfDroppedComment(sql: string, floor: number, span: BlockCommentSpan): number {
+  const endsStatement = isOnlySqlWhitespaceFrom(sql, span.end);
+  let start = span.start;
+  while (start > floor) {
+    const code = codeAt(sql, start - 1);
+    if (!isSqlWhitespaceCode(code) || (!endsStatement && isNewlineCode(code))) {
+      break;
+    }
+    start -= 1;
+  }
+  return start;
+}
+
+function isOnlySqlWhitespaceFrom(sql: string, index: number): boolean {
+  for (let i = index; i < sql.length; i += 1) {
+    if (!isSqlWhitespaceCode(codeAt(sql, i))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function appendTagComment(sql: string, scope: AuditScope, needsNewline: boolean): string {
   const cached = getCachedScopePayload(scope);
   if (cached !== undefined) {
     const encoded = getOrEncodeCached(cached);

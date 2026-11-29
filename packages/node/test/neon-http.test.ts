@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audit, decodeScope, isTagged, tagSql } from "../src/index.js";
+import { audit, decodeScope, encodeScope, isTagged, tagSql } from "../src/index.js";
 import { type NeonHttpClientLike, wrapNeonHttp } from "../src/neon-http.js";
 
 interface LazyQuery {
@@ -101,22 +101,68 @@ describe("wrapNeonHttp()", () => {
     expect(raw.txCalls[0]?.opts).toEqual({ isolationLevel: "ReadCommitted" });
   });
 
-  it("does not double-tag already-tagged SQL and leaves tagged-template calls untouched", async () => {
+  it("lets the active scope replace an existing tag, keeps its own tag unchanged, and leaves tagged-template calls untouched", async () => {
     const raw = createFakeNeonHttp();
     const sql = wrapNeonHttp(raw);
+    const outer = { type: "user", id: "outer" } as const;
 
     const preTagged = tagSql("UPDATE invoice SET status = $1", {
       actor: { type: "service", id: "pre" },
     });
 
-    await audit.as({ type: "user", id: "outer" }, () => {
+    await audit.as(outer, () => {
       sql.query(preTagged, ["done"]);
+      sql(tagSql("SELECT 1"));
       const tpl = sql`SELECT ${99}`;
       expect(tpl).toBe("template-result");
     });
+    // Outside any scope an explicit tag is kept.
+    sql.query(preTagged, ["outside"]);
 
-    expect(raw.queryCalls).toHaveLength(1);
-    expect(raw.queryCalls[0]?.text).toBe(preTagged);
+    expect(raw.queryCalls).toHaveLength(3);
+    expect(raw.queryCalls[0]?.text).toBe(
+      tagSql("UPDATE invoice SET status = $1", { actor: outer }),
+    );
+    expect(raw.queryCalls[1]?.text).toBe(tagSql("SELECT 1", { actor: outer }));
+    expect(raw.queryCalls[2]?.text).toBe(preTagged);
     expect(raw.templateCalls).toEqual(["SELECT ?:99"]);
+  });
+
+  it("retags each query of an array-form transaction for the scope that builds it and keeps other keys", async () => {
+    const raw = createFakeNeonHttp();
+    const sql = wrapNeonHttp(raw);
+    const erin = { type: "user", id: "erin" } as const;
+    const carol = { type: "user", id: "carol" } as const;
+    const agent = { type: "ai_agent", id: "billing-agent", onBehalfOf: carol } as const;
+    const otherActor = { actor: { type: "service", id: "svc_other" } } as const;
+    const merged = `UPDATE invoice SET status = $1 WHERE id = 3 /*traceparent='00-ab-cd-01',auditstream='${encodeScope(otherActor)}'*/`;
+
+    const executed = await audit.as(erin, () =>
+      sql.transaction([
+        sql.query(tagSql("UPDATE invoice SET status = $1 WHERE id = 1", otherActor), ["a"]),
+        sql.query(tagSql("UPDATE invoice SET status = $1 WHERE id = 2"), ["b"]),
+        sql.query(merged, ["c"]),
+      ]),
+    );
+    // Built in carol's scope, queued in a nested agent scope: the scope that calls query() wins.
+    const nested = await audit.as(carol, () => {
+      const builtAsCarol = tagSql("UPDATE invoice SET status = $1 WHERE id = 4");
+      return audit.as(agent, () => sql.transaction([sql.query(builtAsCarol, ["d"])]));
+    });
+
+    expect(executed).toHaveLength(3);
+    expect(executed[1]?.text).toBe(
+      tagSql("UPDATE invoice SET status = $1 WHERE id = 2", { actor: erin }),
+    );
+    for (const query of [...executed, ...nested]) {
+      expect(query.text.match(/auditstream='/g)).toHaveLength(1);
+    }
+    for (const query of executed) {
+      expect(decodeScope(query.text).actor).toEqual(erin);
+    }
+    expect(executed[2]?.text).toContain("/*traceparent='00-ab-cd-01'*/");
+    expect(decodeScope(nested[0]?.text ?? "").actor).toEqual(agent);
+    expect(raw.txCalls).toHaveLength(2);
+    expect(executed.map((query) => query.params)).toEqual([["a"], ["b"], ["c"]]);
   });
 });
