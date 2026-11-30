@@ -545,9 +545,13 @@ describe("examples/next-prisma smoke test", () => {
     expect(oversizedSpanRes.status).toBe(400);
 
     // Validation errors return HTTP 400.
-    const badSourceRes = await fetch(`${baseUrl}/api/activity?source=invalid`);
+    const badSourceRes = await fetch(`${baseUrl}/api/activity?source=invalid`, {
+      headers: { "x-demo-tenant": "org_acme" },
+    });
     expect(badSourceRes.status).toBe(400);
-    const badCursorRes = await fetch(`${baseUrl}/api/activity?cursor=not-a-valid-cursor`);
+    const badCursorRes = await fetch(`${baseUrl}/api/activity?cursor=not-a-valid-cursor`, {
+      headers: { "x-demo-tenant": "org_acme" },
+    });
     expect(badCursorRes.status).toBe(400);
 
     // SSR Activity Feed page renders cleanly with resolved actor names.
@@ -638,5 +642,89 @@ describe("examples/next-prisma smoke test", () => {
         actor_source: null,
       },
     ]);
+  });
+
+  it("returns only the resolved tenant's events on /api/activity and /activity, and nothing without a tenant", async () => {
+    interface FeedItem {
+      readonly summary: string;
+      readonly actor: { readonly id: string } | null;
+    }
+    interface Feed {
+      readonly items: readonly FeedItem[];
+      readonly nextCursor: string | null;
+    }
+
+    for (const [user, tenant] of [
+      ["one-user", "org_one"],
+      ["two-user", "org_two"],
+    ] as const) {
+      const res = await fetch(`${baseUrl}/api/invoices`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-demo-user": user,
+          "x-demo-tenant": tenant,
+        },
+        body: JSON.stringify({ status: `${tenant}-status`, total: "1.00" }),
+      });
+      expect(res.status).toBe(201);
+    }
+    // An agent of org_two that acts for a user of org_one belongs to neither feed.
+    await admin.query("BEGIN");
+    await admin.query("SELECT set_config('auditstream.actor', $1, true)", [
+      JSON.stringify({
+        type: "ai_agent",
+        id: "two-agent",
+        tenant: "org_two",
+        onBehalfOf: { type: "user", id: "one-principal", tenant: "org_one" },
+      }),
+    ]);
+    await admin.query("INSERT INTO public.invoice (status, total) VALUES ('cross', 2)");
+    await admin.query("COMMIT");
+
+    const ids = async (headers: Record<string, string>): Promise<readonly (string | null)[]> => {
+      const res = await fetch(`${baseUrl}/api/activity?limit=100`, { headers });
+      expect(res.status).toBe(200);
+      const feed = (await res.json()) as Feed;
+      return feed.items.map((item) => item.actor?.id ?? null);
+    };
+    expect(await ids({ "x-demo-tenant": "org_one" })).toEqual(["one-user"]);
+    expect(await ids({ "x-demo-tenant": "org_two" })).toEqual(["two-user"]);
+    expect(await ids({ "x-demo-tenant": "org_unknown" })).toEqual([]);
+
+    // A cursor of one tenant does not open the other tenant's feed.
+    const acme = (await (
+      await fetch(`${baseUrl}/api/activity?limit=1`, { headers: { "x-demo-tenant": "org_acme" } })
+    ).json()) as Feed;
+    expect(acme.nextCursor).not.toBeNull();
+    const reused = (await (
+      await fetch(
+        `${baseUrl}/api/activity?limit=100&cursor=${encodeURIComponent(acme.nextCursor ?? "")}`,
+        { headers: { "x-demo-tenant": "org_one" } },
+      )
+    ).json()) as Feed;
+    expect(reused.items).toEqual([]);
+
+    // Missing, empty, oversized and JSON-expanding tenants fail closed, also with a ?tenant= parameter.
+    const withoutTenant: ReadonlyArray<Record<string, string>> = [
+      {},
+      { "x-demo-user": "one-user" },
+      { "x-demo-tenant": "" },
+      { "x-demo-tenant": "   " },
+      { "x-demo-tenant": "t".repeat(129) },
+      { "x-demo-tenant": '"'.repeat(128) },
+    ];
+    for (const headers of withoutTenant) {
+      const apiRes = await fetch(`${baseUrl}/api/activity?tenant=org_one`, { headers });
+      expect(apiRes.status).toBe(403);
+      const body = await apiRes.text();
+      expect(body).not.toContain("one-user");
+      expect(body).not.toContain("items");
+
+      const html = await (await fetch(`${baseUrl}/activity?tenant=org_one`, { headers })).text();
+      for (const id of ["one-user", "two-user", "two-agent", "Carol Diaz"]) {
+        expect(html).not.toContain(id);
+      }
+    }
   });
 });

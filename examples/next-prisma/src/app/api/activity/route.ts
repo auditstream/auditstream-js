@@ -36,11 +36,21 @@ function parseLimit(raw: string | undefined): number | undefined {
  * Security notes:
  * - Enforces tenant scoping strictly from server-side auth context (`resolveDemoTenant`),
  *   intentionally ignoring any `?tenant=` query parameter sent by the browser.
- * - **Demo only:** in production, require a verified session/JWT and return `401`/`403`
- *   when unauthenticated rather than allowing unscoped reads.
+ * - Answers `403` when no tenant resolves; there is no unscoped read.
+ * - **Demo only:** in production, take the tenant from a verified session/JWT and answer `401`
+ *   when unauthenticated. The `x-demo-tenant` header is not authentication.
  * - Returns allowlisted {@link ActivityFeedItem} DTOs only (never raw `HistoryEntry` rows).
  */
 export async function GET(request: Request): Promise<NextResponse> {
+  // Derive tenant strictly on the server; ignore any client-supplied `?tenant=` param.
+  const tenant = resolveDemoTenant(request.headers);
+  if (tenant === undefined) {
+    return NextResponse.json(
+      { error: "No tenant for this request" },
+      { status: 403, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   try {
     const params = new URL(request.url).searchParams;
     const source = parseSource(optionalParam(params, "source"));
@@ -49,9 +59,6 @@ export async function GET(request: Request): Promise<NextResponse> {
     const until = optionalParam(params, "until");
     const cursor = optionalParam(params, "cursor");
     const limit = parseLimit(optionalParam(params, "limit"));
-
-    // Derive tenant strictly on the server; ignore any client-supplied `?tenant=` param.
-    const tenant = resolveDemoTenant(request.headers);
 
     const page = await queryActivityFeed({
       source,

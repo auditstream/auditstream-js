@@ -12,7 +12,7 @@ This example shows Next.js 16 App Router running with Prisma 7 and Auditstream.
 - A copy-paste, BFF-safe Activity Feed (`/activity` + `GET /api/activity`) powered by `audit.query()` with keyset pagination (`nextCursor` / `hasMore`, zero `count(*)` queries).
 - Real engine-generated Prisma migrations stored in `prisma/migrations/`.
 
-> **Demo-only authentication:** This example reads the actor and optional tenant from the `x-demo-user` and `x-demo-tenant` HTTP headers.
+> **Demo-only authentication:** This example reads the actor and tenant from the `x-demo-user` and `x-demo-tenant` HTTP headers, and the tenant of requests without that header from the `DEMO_TENANT` environment variable.
 > Never trust client-supplied headers or URL query parameters in production.
 > Real apps must resolve the actor and tenant from a verified session or JWT and fail closed (`401`/`403`) on unauthenticated requests.
 > Actors carry IDs only: never include names, emails, or IP addresses.
@@ -24,8 +24,19 @@ Auditstream intentionally does **not** publish a styled `@auditstream/react` npm
 Instead, copy and adapt these three files into your own Next.js app:
 
 - `src/lib/activity.ts` — calls `audit.query()`, applies a default 30-day lookback window so PostgreSQL prunes older monthly partitions, batch-resolves opaque actor IDs (`spec/actor.md` IDs-only rule) against your user store on the server, and projects each `HistoryEntry` through an **explicit allowlist DTO** (`ActivityFeedItem`). Internal columns (`id`, `xact_id`, `table_oid`, `db_user`, `actor_source`, `schema_version`), raw `before`/`after` row images, and `context` (such as IP addresses) never leave the server.
-- `src/app/api/activity/route.ts` — BFF Route Handler that validates filters (`source`, `opPrefix`, `since`, `until`, `cursor`, `limit`), derives `tenant` strictly from server-side auth context (ignoring any `?tenant=` query parameter from the browser), and returns `{ items, nextCursor, hasMore }` with zero `count(*)` queries.
+- `src/app/api/activity/route.ts` — BFF Route Handler that validates filters (`source`, `opPrefix`, `since`, `until`, `cursor`, `limit`), derives `tenant` strictly from server-side auth context (ignoring any `?tenant=` query parameter from the browser), answers `403` without one, and returns `{ items, nextCursor, hasMore }` with zero `count(*)` queries.
 - `src/app/activity/page.tsx` and `src/app/activity/activity-feed.tsx` — zero-dependency React Server + Client Component rendering both database changes (`source: "db"`) and application events (`source: "app"`) with filter controls and a cursor-based **Load more** button.
+
+### What is safe to copy, and what is demo only
+
+| Part | Copy it? |
+| --- | --- |
+| The allowlist, the date window and the pagination in `src/lib/activity.ts` | Yes |
+| The required `tenant`: no tenant means `403` and no query, and events that also name another tenant are left out | Yes |
+| `resolveDemoActor()` and `resolveDemoTenant()` (headers and `DEMO_TENANT`) | No. Use your verified session or JWT |
+| The invoice routes | No. The `invoice` table has no tenant, so every caller can read and change every invoice |
+
+The tenant filter compares what the writing application said about the actor (`actor.tenant`). It does not check who owns the changed row. If one application bug or one compromised service can write with another tenant's actor, add row ownership or [Row-Level Security](https://github.com/auditstream/auditstream/blob/main/docs/how-to/multi-tenant-rls.md).
 
 ## Why `withAudit` and `auditAction` instead of `proxy`
 
@@ -67,10 +78,10 @@ export DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/auditstream_d
 pnpm --filter @auditstream/example-next-prisma prisma:migrate
 ```
 
-4. Start the Next.js server on port 3000:
+4. Start the Next.js server on port 3000. `DEMO_TENANT` is the tenant of requests without the `x-demo-tenant` header, such as those of your browser:
 
 ```bash
-pnpm --filter @auditstream/example-next-prisma start
+DEMO_TENANT=org_demo pnpm --filter @auditstream/example-next-prisma start
 ```
 
 5. Exercise the routes in another terminal:

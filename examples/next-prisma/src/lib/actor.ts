@@ -19,8 +19,8 @@ function isWellFormedString(value: string): boolean {
   }
 }
 
-function readBoundedDemoHeader(headers: Headers, name: string): string | undefined {
-  const raw = headers.get(name)?.trim();
+function readBoundedDemoValue(value: string | null | undefined): string | undefined {
+  const raw = value?.trim();
   if (!raw || !isWellFormedString(raw) || /\p{Cc}/u.test(raw)) {
     return undefined;
   }
@@ -43,7 +43,7 @@ function readBoundedDemoHeader(headers: Headers, name: string): string | undefin
  * or unpaired surrogates are ignored.
  */
 export function resolveDemoActor(headers: Headers): Actor | undefined {
-  const userId = readBoundedDemoHeader(headers, "x-demo-user");
+  const userId = readBoundedDemoValue(headers.get("x-demo-user"));
   if (!userId) {
     return undefined;
   }
@@ -52,7 +52,10 @@ export function resolveDemoActor(headers: Headers): Actor | undefined {
 }
 
 /**
- * Resolves an optional demo tenant identifier from the `x-demo-tenant` HTTP header.
+ * Resolves the demo tenant identifier from the `x-demo-tenant` HTTP header, or from the server's
+ * `DEMO_TENANT` environment variable when the request has no such header (so that the pages work in
+ * a browser). Returns `undefined` when there is none or when the header is invalid: an invalid
+ * header never falls back to `DEMO_TENANT`. Callers that read data must refuse `undefined`.
  *
  * **Demo only:** never trust client-supplied headers or URL query parameters for tenant
  * isolation in production. Real apps must derive the tenant strictly from a verified
@@ -61,7 +64,7 @@ export function resolveDemoActor(headers: Headers): Actor | undefined {
  * or unpaired surrogates are ignored.
  */
 export function resolveDemoTenant(headers: Headers): string | undefined {
-  return readBoundedDemoHeader(headers, "x-demo-tenant");
+  return readBoundedDemoValue(headers.get("x-demo-tenant") ?? process.env.DEMO_TENANT);
 }
 
 /**
