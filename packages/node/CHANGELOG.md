@@ -1,5 +1,11 @@
 # @auditstream/node
 
+## 0.4.1
+
+### Patch Changes
+
+- cdae95f: `wrapNeonHttp()` tags the queries of callback-form Neon HTTP transactions, `sql.transaction((txn) => [txn.query(...)])`. Before, they recorded `actor = NULL`. Tagged templates stay untouched.
+
 ## 0.4.0
 
 ### Minor Changes
