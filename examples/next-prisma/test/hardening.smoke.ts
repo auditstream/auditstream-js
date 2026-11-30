@@ -128,12 +128,13 @@ describe("examples/next-prisma hardening (#94)", () => {
     vi.setSystemTime(fixedNow);
 
     // 1. Only `until` far in the future must still attach a bounded 30-day `since` lower bound.
-    await queryActivityFeed({ until: "2099-01-01" });
+    await queryActivityFeed({ tenant: "org_acme", until: "2099-01-01" });
     expect(recordedQueries).toHaveLength(1);
     const onlyUntilQuery = recordedQueries[0];
     expect(onlyUntilQuery?.text).toContain("occurred_at >=");
     expect(onlyUntilQuery?.text).toContain("occurred_at <");
-    const derivedMs = Date.parse(String(onlyUntilQuery?.values[0]));
+    expect(onlyUntilQuery?.values[0]).toBe("org_acme");
+    const derivedMs = Date.parse(String(onlyUntilQuery?.values[1]));
     const untilMs = Date.parse("2099-01-01T00:00:00Z");
     expect(untilMs - derivedMs).toBe(DEFAULT_ACTIVITY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
@@ -145,17 +146,19 @@ describe("examples/next-prisma hardening (#94)", () => {
     const exactMaxDaysAgoIso = new Date(
       fixedNow.getTime() - MAX_ACTIVITY_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
-    await queryActivityFeed({ since: thirtyDaysAgoIso });
-    await queryActivityFeed({ since: exactMaxDaysAgoIso });
+    await queryActivityFeed({ tenant: "org_acme", since: thirtyDaysAgoIso });
+    await queryActivityFeed({ tenant: "org_acme", since: exactMaxDaysAgoIso });
     expect(recordedQueries).toHaveLength(2);
 
     // 3. Exact 90-day RFC 3339 span with microseconds and mixed timezone offsets succeeds.
     recordedQueries.length = 0;
     await queryActivityFeed({
+      tenant: "org_acme",
       since: "2025-01-01T00:00:00.000000Z",
       until: "2025-04-01T00:00:00.000000Z",
     });
     await queryActivityFeed({
+      tenant: "org_acme",
       since: "2025-01-01T02:00:00+02:00",
       until: "2025-04-01T00:00:00Z",
     });
@@ -163,7 +166,7 @@ describe("examples/next-prisma hardening (#94)", () => {
 
     // 4. Future `since` alone prunes all historical partitions and succeeds.
     recordedQueries.length = 0;
-    await queryActivityFeed({ since: "2099-01-01" });
+    await queryActivityFeed({ tenant: "org_acme", since: "2099-01-01" });
     expect(recordedQueries).toHaveLength(1);
 
     // 5. All oversized, inverted, or malformed date bounds reject with INVALID_QUERY before querying Postgres.
@@ -171,16 +174,21 @@ describe("examples/next-prisma hardening (#94)", () => {
     const oneMsPastMaxIso = new Date(
       fixedNow.getTime() - MAX_ACTIVITY_WINDOW_DAYS * 24 * 60 * 60 * 1000 - 1,
     ).toISOString();
-    await expect(queryActivityFeed({ since: "0001-01-01" })).rejects.toMatchObject({
+    await expect(
+      queryActivityFeed({ tenant: "org_acme", since: "0001-01-01" }),
+    ).rejects.toMatchObject({
       name: "AuditstreamError",
       code: "INVALID_QUERY",
     });
-    await expect(queryActivityFeed({ since: oneMsPastMaxIso })).rejects.toMatchObject({
+    await expect(
+      queryActivityFeed({ tenant: "org_acme", since: oneMsPastMaxIso }),
+    ).rejects.toMatchObject({
       name: "AuditstreamError",
       code: "INVALID_QUERY",
     });
     await expect(
       queryActivityFeed({
+        tenant: "org_acme",
         since: "2025-01-01T00:00:00.000000Z",
         until: "2025-04-01T00:00:00.000001Z",
       }),
@@ -190,6 +198,7 @@ describe("examples/next-prisma hardening (#94)", () => {
     });
     await expect(
       queryActivityFeed({
+        tenant: "org_acme",
         since: "2025-01-01T00:00:00Z",
         until: "2025-04-01T00:00:00-01:00",
       }),
@@ -198,22 +207,26 @@ describe("examples/next-prisma hardening (#94)", () => {
       code: "INVALID_QUERY",
     });
     await expect(
-      queryActivityFeed({ since: "2025-01-01", until: "2026-11-01" }),
+      queryActivityFeed({ tenant: "org_acme", since: "2025-01-01", until: "2026-11-01" }),
     ).rejects.toMatchObject({
       name: "AuditstreamError",
       code: "INVALID_QUERY",
     });
     await expect(
-      queryActivityFeed({ since: "2026-11-10", until: "2026-11-01" }),
+      queryActivityFeed({ tenant: "org_acme", since: "2026-11-10", until: "2026-11-01" }),
     ).rejects.toMatchObject({
       name: "AuditstreamError",
       code: "INVALID_QUERY",
     });
-    await expect(queryActivityFeed({ until: "2026-02-30" })).rejects.toMatchObject({
+    await expect(
+      queryActivityFeed({ tenant: "org_acme", until: "2026-02-30" }),
+    ).rejects.toMatchObject({
       name: "AuditstreamError",
       code: "INVALID_QUERY",
     });
-    await expect(queryActivityFeed({ until: "0001-01-01" })).rejects.toMatchObject({
+    await expect(
+      queryActivityFeed({ tenant: "org_acme", until: "0001-01-01" }),
+    ).rejects.toMatchObject({
       name: "AuditstreamError",
       code: "INVALID_QUERY",
     });
@@ -325,7 +338,35 @@ describe("examples/next-prisma hardening (#94)", () => {
     expect(scoped?.actor.id).toBe('"'.repeat(64));
   });
 
+  it("refuses a feed query without a tenant before querying PostgreSQL", async () => {
+    for (const tenant of [undefined, null, "", "   ", 1]) {
+      await expect(
+        queryActivityFeed({ tenant } as unknown as { tenant: string }),
+      ).rejects.toMatchObject({ name: "AuditstreamError", code: "INVALID_QUERY" });
+    }
+    expect(recordedQueries).toHaveLength(0);
+
+    await queryActivityFeed({ tenant: "org_acme" });
+    expect(recordedQueries[0]?.values).toContain("org_acme");
+  });
+
+  it("uses DEMO_TENANT only for requests without the tenant header", () => {
+    vi.stubEnv("DEMO_TENANT", "org_env");
+    try {
+      expect(resolveDemoTenant(new Headers())).toBe("org_env");
+      expect(resolveDemoTenant(new Headers({ "x-demo-tenant": "org_acme" }))).toBe("org_acme");
+      expect(resolveDemoTenant(new Headers({ "x-demo-tenant": "" }))).toBeUndefined();
+      expect(resolveDemoTenant(new Headers({ "x-demo-tenant": "t".repeat(129) }))).toBeUndefined();
+      vi.stubEnv("DEMO_TENANT", "t".repeat(129));
+      expect(resolveDemoTenant(new Headers())).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("re-exports AuditstreamError semantics cleanly on invalid limit", async () => {
-    await expect(queryActivityFeed({ limit: 0 })).rejects.toBeInstanceOf(AuditstreamError);
+    await expect(queryActivityFeed({ tenant: "org_acme", limit: 0 })).rejects.toBeInstanceOf(
+      AuditstreamError,
+    );
   });
 });

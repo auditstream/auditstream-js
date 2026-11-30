@@ -103,11 +103,12 @@ export interface ActivityFeedQueryOptions {
   readonly limit?: number | undefined;
   /**
    * Server-derived tenant identifier (from a verified session/JWT, never from URL query params).
+   * Required: without it the feed would return the events of every tenant.
    *
    * Note: `actor.tenant` filters self-asserted actor metadata only and omits unscoped writes
    * (`actor IS NULL`). For strict multi-tenant authorization, combine with row ownership or RLS.
    */
-  readonly tenant?: string | undefined;
+  readonly tenant: string;
 }
 
 function formatFallbackActorName(type: ActorType, id: string): string {
@@ -414,15 +415,31 @@ function resolveActivityWindow(
 }
 
 /**
+ * Whether every tenant that the event's actors name is `tenant`. `audit.query()` also matches
+ * events where only the actor or only `onBehalfOf` names it, which can name users of two tenants.
+ */
+function belongsToTenant(entry: HistoryEntry, tenant: string): boolean {
+  const named = [entry.actor?.tenant, entry.actor?.onBehalfOf?.tenant].filter(
+    (value) => value !== undefined && value !== null,
+  );
+  return named.length > 0 && named.every((value) => value === tenant);
+}
+
+/**
  * Queries the Activity Feed via `audit.query()` using keyset pagination (`nextCursor` / `hasMore`,
  * zero `count(*)` queries), enforces a bounded date window (at most {@link MAX_ACTIVITY_WINDOW_DAYS}
  * days, with a {@link DEFAULT_ACTIVITY_WINDOW_DAYS}-day lookback whenever `since` is omitted) for
  * partition pruning, resolves opaque actor IDs in a single server-side batch, and projects rows to
- * allowlisted client DTOs.
+ * allowlisted client DTOs. Throws without a `tenant`; a page can hold fewer items than `limit`
+ * while `hasMore` is true, because events that also name another tenant are left out.
  */
 export async function queryActivityFeed(
-  options: ActivityFeedQueryOptions = {},
+  options: ActivityFeedQueryOptions,
 ): Promise<ActivityFeedPage> {
+  const { tenant } = options;
+  if (typeof tenant !== "string" || tenant.trim().length === 0) {
+    throw new AuditstreamError("INVALID_QUERY", "tenant is required");
+  }
   const limit = options.limit ?? DEFAULT_ACTIVITY_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_ACTIVITY_LIMIT) {
     throw new AuditstreamError(
@@ -439,15 +456,17 @@ export async function queryActivityFeed(
     since: window.since,
     ...(window.until !== undefined ? { until: window.until } : {}),
     ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
-    ...(options.tenant !== undefined ? { tenant: options.tenant } : {}),
+    tenant,
     limit,
   };
 
   const pool = getPool();
   const page = await audit.query((text, values) => pool.query(text, values), query);
 
+  const entries = page.entries.filter((entry) => belongsToTenant(entry, tenant));
+
   const actorIds: string[] = [];
-  for (const entry of page.entries) {
+  for (const entry of entries) {
     if (entry.actor) {
       actorIds.push(entry.actor.id);
       if (entry.actor.onBehalfOf) {
@@ -458,7 +477,7 @@ export async function queryActivityFeed(
   const names = await resolveActorNames(actorIds);
 
   return {
-    items: page.entries.map((entry) => toActivityFeedItem(entry, names)),
+    items: entries.map((entry) => toActivityFeedItem(entry, names)),
     nextCursor: page.nextCursor,
     hasMore: page.hasMore,
   };

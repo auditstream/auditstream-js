@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ActivityPage(): Promise<ReactNode> {
   const tenant = resolveDemoTenant(await headers());
-  const initialPage = await queryActivityFeed({ tenant });
+  const initialPage = tenant === undefined ? null : await queryActivityFeed({ tenant });
 
   return (
     <main style={{ padding: "1.5rem", fontFamily: "system-ui, sans-serif" }}>
@@ -21,7 +21,14 @@ export default async function ActivityPage(): Promise<ReactNode> {
         Copy-paste BFF pattern backed by <code>audit.query()</code> with keyset pagination,
         server-side actor display resolution, and allowlisted event summaries.
       </p>
-      <ActivityFeed initialPage={initialPage} />
+      {initialPage === null ? (
+        <p role="alert">
+          No tenant for this request. Set <code>DEMO_TENANT</code> on the server, or send the{" "}
+          <code>x-demo-tenant</code> header.
+        </p>
+      ) : (
+        <ActivityFeed initialPage={initialPage} />
+      )}
     </main>
   );
 }
