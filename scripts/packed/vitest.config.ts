@@ -10,7 +10,7 @@ if (project === undefined) {
   throw new Error("AUDITSTREAM_PACKED_PROJECT is not set; run `pnpm test:packed`");
 }
 
-const ROOT = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const packedRequire = createRequire(join(project, "package.json"));
 
 const PUBLIC_ENTRY = /^@auditstream\/(?:node|prisma|drizzle)(?:\/[\w-]+)?$/;
@@ -39,6 +39,7 @@ function packedEntry(source: string, importer: string | undefined): string | und
 }
 
 const config: ViteUserConfig = defineConfig({
+  root: ROOT,
   plugins: [
     {
       name: "auditstream-packed",

@@ -125,7 +125,7 @@ try {
     "--config",
     "test/integration/prisma.config.ts",
   ]);
-  run("pnpm", ["exec", "vitest", "run", "--config", "vitest.packed.config.ts"], {
+  run("pnpm", ["exec", "vitest", "run", "--config", "scripts/packed/vitest.config.ts"], {
     env: { ...process.env, AUDITSTREAM_PACKED_PROJECT: project },
   });
 } finally {
