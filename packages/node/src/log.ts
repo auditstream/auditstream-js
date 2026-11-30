@@ -1,7 +1,7 @@
 import { AuditstreamError, hasInvalidText } from "./context.js";
 
 /**
- * Maximum Unicode code point length of an application event `action` per Auditstream Specification 0.1.0.
+ * Maximum Unicode code point length of an application event `action` per Auditstream Specification 0.2.0.
  */
 export const MAX_ACTION_LENGTH: 64 = 64;
 
@@ -32,8 +32,8 @@ export type AuditLogExecutor = (
 export interface AuditLogEvent {
   /**
    * Application action name written to `auditstream.changes.op`.
-   * Must have trimmed length between 1 and 64 characters and must not be
-   * `INSERT`, `UPDATE`, `DELETE`, or `TRUNCATE` (case-insensitive).
+   * Must be 1 to 64 characters long, contain no control characters, have no leading or trailing
+   * white space, and not be `INSERT`, `UPDATE`, `DELETE`, or `TRUNCATE` (ASCII case-insensitive).
    */
   readonly action: string;
   /** Optional JSON object written to `auditstream.changes.record_id` (`NULL` when omitted or `null`). */
@@ -44,6 +44,14 @@ export interface AuditLogEvent {
 
 const RESERVED_ACTIONS: ReadonlySet<string> = new Set(["INSERT", "UPDATE", "DELETE", "TRUNCATE"]);
 
+// The same sets as `auditstream.log_event()`: category Cc, property White_Space, and ASCII letters.
+const CONTROL_CHARACTER = /\p{Cc}/u;
+const EDGE_WHITE_SPACE = /^\p{White_Space}|\p{White_Space}$/u;
+
+function toAsciiUpperCase(text: string): string {
+  return text.replace(/[a-z]+/g, (letters) => letters.toUpperCase());
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -52,11 +60,8 @@ function validateAction(raw: unknown): string {
   if (typeof raw !== "string") {
     throw new AuditstreamError("INVALID_EVENT", "event.action must be a string");
   }
-  if (raw.trim().length < 1) {
-    throw new AuditstreamError(
-      "INVALID_EVENT",
-      "event.action must have trimmed length of at least 1 character",
-    );
+  if (raw.length === 0) {
+    throw new AuditstreamError("INVALID_EVENT", "event.action must not be empty");
   }
   if (hasInvalidText(raw)) {
     throw new AuditstreamError(
@@ -71,7 +76,19 @@ function validateAction(raw: unknown): string {
       `event.action is ${codePointLength} characters, exceeding the ${MAX_ACTION_LENGTH}-character limit`,
     );
   }
-  if (RESERVED_ACTIONS.has(raw.toUpperCase()) || RESERVED_ACTIONS.has(raw.trim().toUpperCase())) {
+  if (CONTROL_CHARACTER.test(raw)) {
+    throw new AuditstreamError(
+      "INVALID_EVENT",
+      `event.action must not contain control characters (got ${JSON.stringify(raw)})`,
+    );
+  }
+  if (EDGE_WHITE_SPACE.test(raw)) {
+    throw new AuditstreamError(
+      "INVALID_EVENT",
+      `event.action must not have leading or trailing white space (got ${JSON.stringify(raw)})`,
+    );
+  }
+  if (RESERVED_ACTIONS.has(toAsciiUpperCase(raw))) {
     throw new AuditstreamError(
       "INVALID_EVENT",
       `event.action must not be one of INSERT, UPDATE, DELETE, or TRUNCATE (got ${JSON.stringify(raw)})`,
@@ -120,11 +137,11 @@ function buildLogValues(event: unknown): AuditLogValues {
 }
 
 /**
- * Validates `event` against Auditstream Specification 0.1.0 and executes
+ * Validates `event` against Auditstream Specification 0.2.0 and executes
  * `SELECT auditstream.log_event($1::text, $2::jsonb, $3::jsonb)` through `exec`
  * inside the caller's active `AsyncLocalStorage` actor scope.
  *
- * @throws {@link AuditstreamError} if `exec` is not a function or `event` violates Specification 0.1.0.
+ * @throws {@link AuditstreamError} if `exec` is not a function or `event` violates Specification 0.2.0.
  */
 export async function logEvent(exec: AuditLogExecutor, event: AuditLogEvent): Promise<void> {
   if (typeof exec !== "function") {

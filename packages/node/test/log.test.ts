@@ -9,6 +9,12 @@ import {
   MAX_ACTION_LENGTH,
 } from "../src/index.js";
 
+/** Code points with the Unicode property White_Space. */
+const WHITE_SPACE: readonly number[] = [
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+  0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+];
+
 describe("audit.log()", () => {
   it("sends exactly one parameterized SELECT auditstream.log_event($1::text, $2::jsonb, $3::jsonb) statement", async () => {
     const calls: Array<{ text: string; values: AuditLogValues }> = [];
@@ -207,6 +213,56 @@ describe("audit.log()", () => {
     );
 
     expect(exec).not.toHaveBeenCalled();
+  });
+
+  it("rejects control characters anywhere in the action before calling exec", async () => {
+    const exec = vi.fn();
+    const boundaries = [0x00, 0x01, 0x09, 0x0a, 0x1b, 0x1f, 0x7f, 0x80, 0x85, 0x9b, 0x9f];
+    for (const codePoint of boundaries) {
+      const ch = String.fromCodePoint(codePoint);
+      for (const action of [`${ch}user.login`, `user${ch}login`, `user.login${ch}`, ch]) {
+        await expect(audit.log(exec, { action }), JSON.stringify(action)).rejects.toMatchObject({
+          name: "AuditstreamError",
+          code: "INVALID_EVENT",
+        });
+      }
+    }
+    expect(exec).not.toHaveBeenCalled();
+  });
+
+  it("rejects every White_Space code point at both ends of the action and accepts it inside", async () => {
+    for (const codePoint of WHITE_SPACE) {
+      const ch = String.fromCodePoint(codePoint);
+      const exec = vi.fn();
+      for (const action of [`${ch}user.login`, `user.login${ch}`, ch]) {
+        await expect(audit.log(exec, { action }), JSON.stringify(action)).rejects.toMatchObject({
+          code: "INVALID_EVENT",
+        });
+      }
+      expect(exec).not.toHaveBeenCalled();
+
+      const isControl = codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f);
+      if (!isControl) {
+        await audit.log(exec, { action: `user${ch}login` });
+        expect(exec).toHaveBeenCalledTimes(1);
+      }
+    }
+  });
+
+  it("accepts invisible characters that are not White_Space and names that only look reserved", async () => {
+    const exec = vi.fn();
+    const actions = [
+      "\u200buser.login",
+      "user.login\ufeff",
+      "\u180euser.login",
+      "\u0131nsert",
+      "in\u017fert",
+      "insert.row",
+    ];
+    for (const action of actions) {
+      await audit.log(exec, { action });
+    }
+    expect(exec).toHaveBeenCalledTimes(actions.length);
   });
 
   it("propagates asynchronous and synchronous errors from exec unchanged", async () => {
