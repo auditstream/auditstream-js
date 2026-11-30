@@ -12,7 +12,10 @@ interface FakeNeonHttpClient extends NeonHttpClientLike {
   (text: string, params?: unknown[], opts?: unknown): LazyQuery;
   (strings: TemplateStringsArray, ...values: unknown[]): string;
   query(text: string, params?: unknown[], opts?: unknown): LazyQuery;
-  transaction(queries: readonly LazyQuery[], opts?: unknown): Promise<readonly LazyQuery[]>;
+  transaction(
+    queries: readonly LazyQuery[] | ((txn: FakeNeonHttpClient) => readonly LazyQuery[]),
+    opts?: unknown,
+  ): Promise<readonly LazyQuery[]>;
   readonly queryCalls: LazyQuery[];
   readonly templateCalls: string[];
   readonly txCalls: Array<{ readonly queries: readonly LazyQuery[]; readonly opts: unknown }>;
@@ -43,7 +46,13 @@ function createFakeNeonHttp(): FakeNeonHttpClient {
     queryCalls,
     templateCalls,
     txCalls,
-    transaction(queries: readonly LazyQuery[], opts?: unknown) {
+    // Mirrors @neondatabase/serverless: the callback runs synchronously and gets the raw client.
+    transaction(
+      queriesOrCallback: readonly LazyQuery[] | ((txn: FakeNeonHttpClient) => readonly LazyQuery[]),
+      opts?: unknown,
+    ) {
+      const queries =
+        typeof queriesOrCallback === "function" ? queriesOrCallback(fn) : queriesOrCallback;
       txCalls.push({ queries, opts });
       return Promise.resolve(queries);
     },
@@ -164,5 +173,89 @@ describe("wrapNeonHttp()", () => {
     expect(decodeScope(nested[0]?.text ?? "").actor).toEqual(agent);
     expect(raw.txCalls).toHaveLength(2);
     expect(executed.map((query) => query.params)).toEqual([["a"], ["b"], ["c"]]);
+  });
+
+  it("tags query() and plain string calls of the client in a transaction callback", async () => {
+    const raw = createFakeNeonHttp();
+    const sql = wrapNeonHttp(raw);
+    const alice = { type: "user", id: "alice" } as const;
+    const bob = { type: "user", id: "bob" } as const;
+    const carol = { type: "user", id: "carol" } as const;
+    const opts = { isolationLevel: "Serializable" };
+
+    const executed = await audit.as(alice, () =>
+      sql.transaction(
+        (txn) => [
+          txn.query("UPDATE invoice SET status = $1 WHERE id = 1", ["a"]),
+          txn("UPDATE invoice SET status = $1 WHERE id = 2", ["b"]),
+          txn.query(tagSql("UPDATE invoice SET status = 'c' WHERE id = 3", { actor: bob })),
+          sql.query("UPDATE invoice SET status = 'd' WHERE id = 4"),
+        ],
+        opts,
+      ),
+    );
+    expect(executed.map((query) => decodeScope(query.text).actor)).toEqual([
+      alice,
+      alice,
+      alice,
+      alice,
+    ]);
+    for (const query of executed) {
+      expect(query.text.match(/auditstream='/g)).toHaveLength(1);
+    }
+    expect(executed.map((query) => query.params)).toEqual([["a"], ["b"], undefined, undefined]);
+    expect(raw.txCalls[0]?.opts).toBe(opts);
+
+    // Each query takes the scope in which it is built; outside a scope nothing is added.
+    const perQuery = await audit.as(alice, () => {
+      let built: readonly LazyQuery[] = [];
+      return sql.transaction((txn) => {
+        built = [txn.query("SELECT 1")];
+        void audit.as(carol, () => {
+          built = [...built, txn.query("SELECT 2")];
+        });
+        return built;
+      });
+    });
+    expect(perQuery.map((query) => decodeScope(query.text).actor?.id)).toEqual(["alice", "carol"]);
+    const outside = await sql.transaction((txn) => [txn.query("SELECT 3")]);
+    expect(outside[0]?.text).toBe("SELECT 3");
+
+    // Templates stay untouched, also in the callback.
+    await audit.as(alice, () =>
+      sql.transaction((txn) => {
+        expect(txn`SELECT ${7}`).toBe("template-result");
+        return [];
+      }),
+    );
+    expect(raw.templateCalls).toEqual(["SELECT ?:7"]);
+  });
+
+  it("propagates errors of a transaction callback and accepts clients without transaction()", async () => {
+    const sql = wrapNeonHttp(createFakeNeonHttp());
+    expect(() =>
+      sql.transaction(() => {
+        throw new Error("callback boom");
+      }),
+    ).toThrow("callback boom");
+
+    const { query } = createFakeNeonHttp();
+    const withoutTransaction = wrapNeonHttp(
+      Object.assign(() => undefined, { query }) as unknown as NeonHttpClientLike,
+    );
+    expect(withoutTransaction.transaction).toBeUndefined();
+
+    // A driver that passes something without query() to the callback gets it through unchanged.
+    const templateOnly = (): string => "template-only";
+    const old = wrapNeonHttp(
+      Object.assign(() => undefined, {
+        query,
+        transaction: (callback: (txn: unknown) => unknown) => callback(templateOnly),
+      }) as unknown as NeonHttpClientLike,
+    );
+    const seen = (old.transaction as unknown as (cb: (txn: unknown) => unknown) => unknown)(
+      (txn) => txn,
+    );
+    expect(seen).toBe(templateOnly);
   });
 });

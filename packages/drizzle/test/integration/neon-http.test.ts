@@ -284,6 +284,47 @@ describe("wrapNeonHttp() + Drizzle 0.45 and 1.x Neon HTTP integration", () => {
     ]);
   });
 
+  it("captures the actor of each query in a callback-form transaction", async () => {
+    const startId = await resetAuditState();
+    const sql = wrapNeonHttp(neon(proxy.urlFor(db.database)));
+    const user = (id: string) => ({ type: "user" as const, id });
+    const update = "UPDATE invoice SET status = $1 WHERE id = $2";
+
+    await sql.query(
+      "INSERT INTO invoice (id, status) SELECT g, 'open' FROM generate_series(500, 504) g",
+    );
+    await audit.as(user("nhtx_alice"), () =>
+      sql.transaction(
+        (txn) => [
+          txn.query(update, ["a", 500]),
+          txn.query(tagSql(update, { actor: user("nhtx_other") }), ["b", 501]),
+          txn`UPDATE invoice SET status = 'template' WHERE id = 502`,
+        ],
+        { isolationLevel: "Serializable" },
+      ),
+    );
+    // Concurrent transactions keep their own actors.
+    await Promise.all([
+      audit.as(user("nhtx_bob"), () => sql.transaction((txn) => [txn.query(update, ["c", 503])])),
+      audit.as(user("nhtx_carol"), () => sql.transaction((txn) => [txn.query(update, ["d", 504])])),
+    ]);
+    // A failing transaction leaves no event.
+    await expect(
+      audit.as(user("nhtx_dave"), () =>
+        sql.transaction((txn) => [txn.query(update, ["e", 500]), txn.query("SELECT 1 / 0")]),
+      ),
+    ).rejects.toThrow();
+
+    const rows = (await fetchInvoiceRows(startId)).filter((row) => row.op === "UPDATE");
+    expect(rows.map((row) => [row.pk, row.actor_id]).sort()).toEqual([
+      [500, "nhtx_alice"],
+      [501, "nhtx_alice"],
+      [502, null],
+      [503, "nhtx_bob"],
+      [504, "nhtx_carol"],
+    ]);
+  });
+
   it("36 concurrent scopes sending text tagged for another actor, alone and in array-form transactions, produce zero wrong actors", async () => {
     const startId = await resetAuditState();
     const sql = wrapNeonHttp(neon(proxy.urlFor(db.database)));
