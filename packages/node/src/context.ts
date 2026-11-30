@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * Allowed actor categories defined by Auditstream Specification 0.1.0.
+ * Allowed actor categories defined by Auditstream Specification 0.2.0.
  */
 export type ActorType = "user" | "api_key" | "ai_agent" | "service" | "system";
 
@@ -33,7 +33,7 @@ export interface NestedActor {
 }
 
 /**
- * Actor payload defined by Auditstream Specification 0.1.0.
+ * Actor payload defined by Auditstream Specification 0.2.0.
  */
 export interface Actor {
   /** Actor category (`user`, `api_key`, `ai_agent`, `service`, or `system`). */
@@ -92,7 +92,7 @@ export type AuditstreamErrorCode =
   | "INVALID_QUERY";
 
 /**
- * Error thrown by Auditstream when an actor or context payload violates Specification 0.1.0.
+ * Error thrown by Auditstream when an actor or context payload violates Specification 0.2.0.
  */
 export class AuditstreamError extends Error {
   /** Machine-readable error category. */

@@ -2,7 +2,7 @@ import { type Actor, type AuditContext, AuditstreamError, hasInvalidText } from 
 import { type ActorSource, isValidActorObject, isValidContextObject } from "./transport.js";
 
 /**
- * Auditstream history schema version supported by Specification 0.1.0.
+ * Auditstream history schema version supported by Specification 0.2.0.
  */
 export const SUPPORTED_SCHEMA_VERSION: 1 = 1;
 
@@ -54,7 +54,7 @@ export type JsonValue =
 export type JsonObject = { readonly [key: string]: JsonValue };
 
 /**
- * Single row from `auditstream.changes` matching Auditstream Specification 0.1.0
+ * Single row from `auditstream.changes` matching Auditstream Specification 0.2.0
  * (`spec/history-table.md`).
  *
  * `id` (`bigint`) and `xact_id` (`xid8`) are typed as strings because JavaScript database
@@ -95,12 +95,12 @@ export interface HistoryEntry {
   readonly actor_source: ActorSource | null;
   /** Database session role (`session_user`) that initiated the write. */
   readonly db_user: string;
-  /** History table layout version (`1` in Specification 0.1.0). */
+  /** History table layout version (`1` in Specification 0.2.0). */
   readonly schema_version: number;
 }
 
 /**
- * Single exported audit event record matching Auditstream Specification 0.1.0
+ * Single exported audit event record matching Auditstream Specification 0.2.0
  * (`spec/export.md` and `spec/schemas/event.schema.json`).
  *
  * Internal history columns (`id`, `xact_id`, and `table_oid`) are intentionally omitted.
@@ -134,7 +134,7 @@ export interface ExportRecord {
   readonly actor_source: ActorSource | null;
   /** Database session role (`session_user`) that initiated the write. */
   readonly db_user: string;
-  /** Export schema version (`1` in Specification 0.1.0). */
+  /** Export schema version (`1` in Specification 0.2.0). */
   readonly schema_version: number;
 }
 
@@ -331,7 +331,7 @@ function validateNullableActor(value: unknown): Actor | null {
   if (!isValidActorObject(value)) {
     throw new AuditstreamError(
       "INVALID_RECORD",
-      "actor must be null or conform to Auditstream Specification 0.1.0",
+      "actor must be null or conform to the Auditstream specification",
     );
   }
   return value as unknown as Actor;
@@ -364,7 +364,7 @@ function validateNullableActorSource(value: unknown): ActorSource | null {
 }
 
 /**
- * Parses and validates a single JSON Lines export record against Auditstream Specification 0.1.0
+ * Parses and validates a single JSON Lines export record against Auditstream Specification 0.2.0
  * (`spec/export.md` and `spec/schemas/event.schema.json`).
  *
  * - Validates every required field (`event_id`, `occurred_at`, `source`, `op`, `db_user`,

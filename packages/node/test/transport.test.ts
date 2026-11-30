@@ -390,7 +390,7 @@ describe("@auditstream/node transport codec", () => {
     expect(decodeScope(astralOver8192Units).actorSource).toBeNull();
   });
 
-  it("decodeScope enforces full Spec 0.1.0 actor and context validation while preserving unknown keys", () => {
+  it("decodeScope enforces full Spec 0.2.0 actor and context validation while preserving unknown keys", () => {
     const toCommentSql = (payload: unknown): string => {
       const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
       return `UPDATE invoice SET status = 'ok' /*auditstream='${b64}'*/`;

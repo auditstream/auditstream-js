@@ -28,7 +28,7 @@ function tagQueryText(text: string): string {
 /**
  * Wraps a Neon HTTP client (`neon(...)` from `@neondatabase/serverless`) so every SQL query
  * constructed via `sql.query()` or a plain string call `sql(text, params?, opts?)` carries the
- * active `audit.as()` actor as a trailing sqlcommenter tag per Auditstream Specification 0.1.0.
+ * active `audit.as()` actor as a trailing sqlcommenter tag per Auditstream Specification 0.2.0.
  *
  * Works with plain Neon HTTP, Drizzle, or any query builder executing through `sql.query()`
  * without requiring any ORM peer dependency.
