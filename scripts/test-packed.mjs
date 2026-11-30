@@ -1,6 +1,7 @@
 // Packs the public packages, installs the tarballs in a clean project outside the workspace and
-// runs the test suites against what was installed. Run through `pnpm test:packed` (it needs a
-// build). Uses TEST_DATABASE_URL like the integration tests.
+// runs the README snippets and the test suites against what was installed. With `--published` it
+// installs the versions of the workspace from the registry instead. Run through `pnpm test:packed`
+// or `pnpm test:published` (they need a build). Uses TEST_DATABASE_URL like the integration tests.
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
@@ -13,10 +14,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGES = ["node", "prisma", "drizzle"];
+const PUBLISHED = process.argv.includes("--published");
+// The registry serves a new version some minutes after the publish.
+const REGISTRY_ATTEMPTS = 24;
+const REGISTRY_DELAY_MS = 30_000;
 // Peer dependencies and type packages of the clean project, at the versions the workspace locks.
 const PROJECT_DEPENDENCIES = {
   "@prisma/client": "prisma",
@@ -35,6 +41,34 @@ function run(cmd, args, options = {}) {
   execFileSync(cmd, args, { cwd: ROOT, stdio: "inherit", ...options });
 }
 
+const workspaceVersion = (name) => readJson(join(ROOT, "packages", name, "package.json")).version;
+
+/** Packs a package into the project and returns the dependency on its tarball. */
+function packedDependency(name, project) {
+  const destination = join(project, "tarballs", name);
+  run("pnpm", ["--filter", `@auditstream/${name}`, "pack", "--pack-destination", destination]);
+  const [tarball, ...others] = readdirSync(destination);
+  if (tarball === undefined || others.length > 0) {
+    throw new Error(`Expected one tarball for @auditstream/${name}`);
+  }
+  return `file:./tarballs/${name}/${tarball}`;
+}
+
+async function install(project) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      run("pnpm", ["install", "--ignore-scripts", "--no-frozen-lockfile"], { cwd: project });
+      return;
+    } catch (err) {
+      if (!PUBLISHED || attempt === REGISTRY_ATTEMPTS) {
+        throw err;
+      }
+      console.log(`Attempt ${attempt} of ${REGISTRY_ATTEMPTS} failed; waiting for the registry`);
+      await sleep(REGISTRY_DELAY_MS);
+    }
+  }
+}
+
 // The Prisma suite needs a generated client. `pnpm typecheck` fails on a leftover one (#130).
 const GENERATED_CLIENT = join(ROOT, "packages", "prisma", "test", "integration", "generated");
 const keepGeneratedClient = existsSync(GENERATED_CLIENT);
@@ -44,13 +78,9 @@ const project = mkdtempSync(join(tmpdir(), "auditstream-packed-"));
 try {
   const dependencies = {};
   for (const name of PACKAGES) {
-    const destination = join(project, "tarballs", name);
-    run("pnpm", ["--filter", `@auditstream/${name}`, "pack", "--pack-destination", destination]);
-    const [tarball, ...others] = readdirSync(destination);
-    if (tarball === undefined || others.length > 0) {
-      throw new Error(`Expected one tarball for @auditstream/${name}`);
-    }
-    dependencies[`@auditstream/${name}`] = `file:./tarballs/${name}/${tarball}`;
+    dependencies[`@auditstream/${name}`] = PUBLISHED
+      ? workspaceVersion(name)
+      : packedDependency(name, project);
   }
   for (const [dependency, owner] of Object.entries(PROJECT_DEPENDENCIES)) {
     const manifest = join(ROOT, "packages", owner, "node_modules", dependency, "package.json");
@@ -70,7 +100,7 @@ try {
       2,
     ),
   );
-  // Peer conflicts between the tarballs fail the installation. Same age rule as the workspace.
+  // Peer conflicts between the packages fail the installation. Same age rule as the workspace.
   writeFileSync(
     join(project, "pnpm-workspace.yaml"),
     [
@@ -78,19 +108,25 @@ try {
       "autoInstallPeers: false",
       "strictPeerDependencies: true",
       "minimumReleaseAge: 1440",
+      "minimumReleaseAgeExclude:",
+      '  - "@auditstream/*"',
       "",
     ].join("\n"),
   );
-  run("pnpm", ["install", "--ignore-scripts", "--no-frozen-lockfile"], { cwd: project });
+  await install(project);
 
+  const installedPackages = join(project, "node_modules", "@auditstream");
   for (const name of PACKAGES) {
-    const installed = join(project, "node_modules", "@auditstream", name, "package.json");
-    const expected = readJson(join(ROOT, "packages", name, "package.json")).version;
-    const { version } = readJson(installed);
+    const expected = workspaceVersion(name);
+    const { version } = readJson(join(installedPackages, name, "package.json"));
     if (version !== expected) {
       throw new Error(`Installed @auditstream/${name}@${version}, expected ${expected}`);
     }
   }
+
+  run("node", ["scripts/check-readme-snippets.mjs"], {
+    env: { ...process.env, AUDITSTREAM_PACKAGES_DIR: installedPackages },
+  });
 
   // Call patterns of earlier releases that must keep compiling.
   copyFileSync(

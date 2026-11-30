@@ -13,7 +13,8 @@ Local quality gates (workspace added in JA1, CI checks in JA2):
 pnpm install --frozen-lockfile                            # install workspace dependencies
 pnpm check                                                # biome ci, typecheck, build and tests via Turborepo
 pnpm test:workers                                         # Cloudflare Workers (workerd) runtime smoke test
-pnpm test:packed                                          # unit and integration suites against the packed tarballs in a clean project
+pnpm test:packed                                          # README snippets and test suites against the packed tarballs in a clean project
+pnpm test:published                                       # the same against the published versions
 pnpm --filter @auditstream/test-utils test:integration    # Postgres + PgBouncer harness test
 pnpm changeset                                            # add a changeset (required for package changes)
 ```

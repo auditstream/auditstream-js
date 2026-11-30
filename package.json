@@ -16,6 +16,7 @@
     "test": "turbo run test",
     "test:smoke": "turbo run test:smoke",
     "test:packed": "turbo run build && node scripts/test-packed.mjs",
+    "test:published": "turbo run build && node scripts/test-packed.mjs --published",
     "test:workers": "turbo run build --filter=@auditstream/node && node scripts/smoke-workers.mjs",
     "changeset": "changeset",
     "version-packages": "changeset version",
