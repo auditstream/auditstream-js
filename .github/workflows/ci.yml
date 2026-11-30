@@ -230,6 +230,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run test:smoke
 
+  packed:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/packed.yml
+
   typescript-7:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -263,6 +270,7 @@ jobs:
       - integration
       - smoke-runtimes
       - test-smoke
+      - packed
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
