@@ -15,7 +15,7 @@ TypeScript adapters and query helpers for [Auditstream](https://github.com/audit
 
 Application code never writes audit rows directly. These packages propagate the active actor through `AsyncLocalStorage` and attach it to outgoing SQL queries so database capture triggers record who acted — including delegated AI agents (`onBehalfOf`).
 
-**Status:** v0.3.0 (pre-1.0), targeting [Auditstream Specification 0.2.0 (`spec-v0.2.0`)](https://github.com/auditstream/auditstream/tree/spec-v0.2.0/spec).
+**Status:** v0.4.0 (pre-1.0), targeting [Auditstream Specification 0.2.0 (`spec-v0.2.0`)](https://github.com/auditstream/auditstream/tree/spec-v0.2.0/spec).
 
 ## Packages
 
@@ -80,7 +80,7 @@ Runnable end-to-end apps with real engine-generated migrations and live PostgreS
 | Dependency | Supported versions |
 | --- | --- |
 | Node.js | `22.12` or newer (CI tests `22`, `24`, and `26`) |
-| PostgreSQL | `15` to `19` (only supported engine in v0.1; MySQL is under evaluation) |
+| PostgreSQL | `15` to `19` (only supported engine; MySQL is under evaluation) |
 | Prisma | `@prisma/client` `7.1` or newer within `7.x` (Prisma 6 is unsupported; Prisma 8 follows its stable release; the `prisma` CLI is never a peer dependency) |
 | Drizzle | `0.45` and `1.x` |
 | Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (`@auditstream/node` tested in CI with workerd except `/express`; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |

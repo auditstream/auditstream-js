@@ -3,6 +3,7 @@
  * Extracts every fenced `ts` code block from `packages/*\/README.md` (and root `README.md`)
  * and type-checks it against the built workspace packages (`dist/*.d.mts`) using strict `tsc`.
  * Also verifies that no published package README contains relative Markdown links.
+ * `AUDITSTREAM_PACKAGES_DIR` names a directory with installed packages to check instead.
  */
 
 import { execFileSync } from "node:child_process";
@@ -15,6 +16,7 @@ const ROOT = resolve(__dirname, "..");
 const TSC_BIN = resolve(ROOT, "node_modules/.bin/tsc");
 
 const PACKAGE_DIRS = ["node", "prisma", "drizzle"];
+const PACKAGES_DIR = process.env.AUDITSTREAM_PACKAGES_DIR ?? resolve(ROOT, "packages");
 const RELATIVE_LINK_RE = /\]\(\.{1,2}\//;
 
 /**
@@ -120,7 +122,7 @@ function writePrismaClientStub(scratchDir) {
  * @param {string} scratchDir
  */
 function buildWorkspacePaths(scratchDir) {
-  const pkgRoot = (name) => resolve(ROOT, "packages", name, "dist");
+  const pkgRoot = (name) => join(PACKAGES_DIR, name, "dist");
   void scratchDir;
   return {
     "@auditstream/node": [join(pkgRoot("node"), "index.d.mts")],
@@ -139,7 +141,7 @@ function buildWorkspacePaths(scratchDir) {
 }
 
 for (const pkg of PACKAGE_DIRS) {
-  const distIndex = resolve(ROOT, "packages", pkg, "dist/index.d.mts");
+  const distIndex = join(PACKAGES_DIR, pkg, "dist/index.d.mts");
   if (!existsSync(distIndex)) {
     console.error(`Missing built declarations at ${distIndex}. Run \`pnpm build\` first.`);
     process.exit(1);
@@ -150,7 +152,7 @@ let totalSnippets = 0;
 
 for (const pkg of PACKAGE_DIRS) {
   const pkgDir = resolve(ROOT, "packages", pkg);
-  const readmePath = join(pkgDir, "README.md");
+  const readmePath = join(PACKAGES_DIR, pkg, "README.md");
   if (!existsSync(readmePath)) {
     console.error(`Missing ${readmePath}`);
     process.exit(1);

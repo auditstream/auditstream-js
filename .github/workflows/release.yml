@@ -185,6 +185,17 @@ jobs:
         if: needs.version.outputs.snapshot != 'true'
         run: pnpm -r --filter '!@auditstream/test-utils' publish --access public --no-git-checks
 
+  published:
+    needs:
+      - version
+      - publish
+    if: needs.version.outputs.should_publish == 'true' && needs.version.outputs.snapshot != 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/packed.yml
+    with:
+      published: true
+
   github-release:
     needs:
       - version
