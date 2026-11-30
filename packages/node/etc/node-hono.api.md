@@ -34,6 +34,7 @@ export function auditstream<E extends Env = any, EContext extends Env = E>(optio
 export interface HonoAuditOptions<E extends Env = any, EContext extends Env = E> {
     readonly actor: (c: Context<E>) => Actor | undefined | PromiseLike<Actor | undefined>;
     readonly context?: (c: Context<EContext>) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+    readonly required?: boolean | undefined;
 }
 
 // @public

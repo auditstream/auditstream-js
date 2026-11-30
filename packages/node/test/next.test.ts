@@ -266,4 +266,57 @@ describe("@auditstream/node/next", () => {
     expect(builtNext).not.toMatch(/import\s*\(\s*["']next(?:\/[^"']*)?["']\s*\)/);
     expect(builtNext).not.toMatch(/require\s*\(\s*["']next(?:\/[^"']*)?["']\s*\)/);
   });
+
+  it("denies the request or the call when required is set and no actor was resolved", async () => {
+    const ran = vi.fn();
+    const who = (): string => {
+      ran();
+      return audit.current()?.actor.id ?? "no scope";
+    };
+    const byHeader = (req: Request): Actor | undefined => {
+      const id = req.headers.get("x-id");
+      return id === null ? undefined : { type: "user", id };
+    };
+    const byArg = (id: string | undefined): Actor | undefined =>
+      id === undefined ? undefined : { type: "user", id };
+    const anonymous = new Request("https://example.test/");
+    const signedIn = new Request("https://example.test/", { headers: { "x-id": "usr_1" } });
+
+    const routes = [
+      withAudit((_req: Request) => who(), { required: true, actor: byHeader }),
+      withAudit((_req: Request) => who(), { required: true, actor: async (req) => byHeader(req) }),
+    ];
+    const actions = [
+      auditAction((_id: string | undefined) => who(), { required: true, actor: byArg }),
+      auditAction((_id: string | undefined) => who(), {
+        required: true,
+        actor: async (id) => byArg(id),
+      }),
+    ];
+    for (const denied of [
+      ...routes.map((route) => route(anonymous)),
+      ...actions.map((action) => action(undefined)),
+    ]) {
+      const error = await denied.then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(AuditstreamError);
+      expect((error as AuditstreamError).code).toBe("INVALID_ACTOR");
+    }
+    expect(ran).not.toHaveBeenCalled();
+
+    expect(await Promise.all(routes.map((route) => route(signedIn)))).toEqual(["usr_1", "usr_1"]);
+    expect(await Promise.all(actions.map((action) => action("usr_2")))).toEqual(["usr_2", "usr_2"]);
+    for (const required of [false, undefined]) {
+      expect(
+        await withAudit((_req: Request) => who(), { required, actor: byHeader })(anonymous),
+      ).toBe("no scope");
+      expect(
+        await auditAction((_id: string | undefined) => who(), { required, actor: byArg })(
+          undefined,
+        ),
+      ).toBe("no scope");
+    }
+  });
 });

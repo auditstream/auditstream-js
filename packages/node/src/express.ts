@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { type Actor, type AuditContext, audit } from "./context.js";
+import { type Actor, type AuditContext, audit, missingActorError } from "./context.js";
 
 export type { Actor, ActorType, AuditContext, NestedActor } from "./context.js";
 
@@ -15,7 +15,8 @@ export interface ExpressAuditOptions<TRequest extends Request = Request> {
   /**
    * Resolves the actor for the incoming request.
    *
-   * Return `undefined` to run downstream handlers with no active Auditstream scope.
+   * Return `undefined` to run downstream handlers with no active Auditstream scope, or to
+   * deny the request when `required` is set.
    * Throw (or reject) to deny the request: the error is forwarded to Express via
    * `next(err)` and downstream route handlers do not run.
    */
@@ -28,6 +29,12 @@ export interface ExpressAuditOptions<TRequest extends Request = Request> {
   readonly context?: (
     req: TRequest,
   ) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+
+  /**
+   * Denies the request when `actor` resolves to `undefined`, instead of running it with no
+   * actor: `next(err)` receives an `AuditstreamError` (`INVALID_ACTOR`). Defaults to `false`.
+   */
+  readonly required?: boolean | undefined;
 }
 
 /**
@@ -48,7 +55,8 @@ export interface ExpressResponseAuditOptions<
   /**
    * Resolves the actor for the incoming request.
    *
-   * Return `undefined` to run downstream handlers with no active Auditstream scope.
+   * Return `undefined` to run downstream handlers with no active Auditstream scope, or to
+   * deny the request when `required` is set.
    */
   readonly actor: (
     req: TRequest,
@@ -63,6 +71,12 @@ export interface ExpressResponseAuditOptions<
     req: TRequest,
     res: Response<unknown, TLocals>,
   ) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+
+  /**
+   * Denies the request when `actor` resolves to `undefined`, instead of running it with no
+   * actor: `next(err)` receives an `AuditstreamError` (`INVALID_ACTOR`). Defaults to `false`.
+   */
+  readonly required?: boolean | undefined;
 }
 
 function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
@@ -120,6 +134,9 @@ export function auditstream<
         return undefined;
       }
       if (actor === undefined) {
+        if (options.required) {
+          throw missingActorError();
+        }
         next();
         return undefined;
       }

@@ -38,12 +38,14 @@ export interface NestedActor {
 export interface NextActionAuditOptions<TArgs extends readonly unknown[] = readonly unknown[]> {
     readonly actor: (...args: TArgs) => Actor | undefined | PromiseLike<Actor | undefined>;
     readonly context?: (...args: TArgs) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+    readonly required?: boolean | undefined;
 }
 
 // @public
 export interface NextAuditOptions<TRequest extends Request = Request> {
     readonly actor: (request: TRequest) => Actor | undefined | PromiseLike<Actor | undefined>;
     readonly context?: (request: TRequest) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+    readonly required?: boolean | undefined;
 }
 
 // @public

@@ -106,6 +106,14 @@ export class AuditstreamError extends Error {
   }
 }
 
+/** Error of the framework adapters when `required` is set and no actor was resolved. */
+export function missingActorError(): AuditstreamError {
+  return new AuditstreamError(
+    "INVALID_ACTOR",
+    "an actor is required here and the resolver returned undefined",
+  );
+}
+
 /**
  * Public `audit` namespace owning the single `AsyncLocalStorage` actor scope.
  */

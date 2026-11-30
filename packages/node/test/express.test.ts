@@ -805,4 +805,65 @@ describe.each(versions)("@auditstream/node/express on Express %s", (_version, ex
     expectTypeOf(shared.actor).parameters.toEqualTypeOf<[req: Request]>();
     expectTypeOf(auditstream(shared)).toEqualTypeOf<RequestHandler>();
   });
+
+  it("denies the request when required is set and no actor was resolved", async () => {
+    const handler = vi.fn();
+    const errors: unknown[] = [];
+    const app = express();
+    const resolve = (req: Request): Actor | undefined => {
+      const id = req.header("x-id");
+      return id === undefined ? undefined : { type: "user", id };
+    };
+    const respond: RequestHandler = (_req, res) => {
+      handler();
+      res.send(audit.current()?.actor.id ?? "no scope");
+    };
+    app.get("/sync", auditstream({ required: true, actor: resolve }), respond);
+    app.get("/async", auditstream({ required: true, actor: async (req) => resolve(req) }), respond);
+    app.get("/open", auditstream({ required: false, actor: resolve }), respond);
+    app.get("/default", auditstream({ required: undefined, actor: resolve }), respond);
+    app.get(
+      "/answered",
+      auditstream({
+        required: true,
+        actor: (_req, res) => {
+          res.status(403).send("answered");
+          return undefined;
+        },
+      }),
+      respond,
+    );
+    const onError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
+      errors.push(error);
+      res.status(401).send("denied");
+    };
+    app.use(onError);
+
+    const started = await startServer(app);
+    const get = (path: string, id?: string): Promise<globalThis.Response> =>
+      fetch(`${started.url}${path}`, {
+        signal: AbortSignal.timeout(5_000),
+        ...(id === undefined ? {} : { headers: { "x-id": id } }),
+      });
+    try {
+      for (const path of ["/sync", "/async"]) {
+        expect((await get(path)).status).toBe(401);
+        const error = errors.pop();
+        expect(error).toBeInstanceOf(AuditstreamError);
+        expect((error as AuditstreamError).code).toBe("INVALID_ACTOR");
+      }
+      const answered = await get("/answered");
+      expect([answered.status, await answered.text()]).toEqual([403, "answered"]);
+      expect(handler).not.toHaveBeenCalled();
+      expect(errors).toEqual([]);
+
+      expect(await (await get("/sync", "usr_1")).text()).toBe("usr_1");
+      expect(await (await get("/async", "usr_2")).text()).toBe("usr_2");
+      expect(await (await get("/open")).text()).toBe("no scope");
+      expect(await (await get("/default")).text()).toBe("no scope");
+      expect(errors).toEqual([]);
+    } finally {
+      await started.close();
+    }
+  });
 });

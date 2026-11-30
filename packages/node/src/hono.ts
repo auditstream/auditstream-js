@@ -1,5 +1,5 @@
 import type { Context, Env, MiddlewareHandler } from "hono";
-import { type Actor, type AuditContext, audit } from "./context.js";
+import { type Actor, type AuditContext, audit, missingActorError } from "./context.js";
 
 export type { Actor, ActorType, AuditContext, NestedActor } from "./context.js";
 
@@ -20,7 +20,8 @@ export interface HonoAuditOptions<
   /**
    * Resolves the actor for the incoming Hono request.
    *
-   * Return `undefined` to run downstream middleware and route handlers with no active scope.
+   * Return `undefined` to run downstream middleware and route handlers with no active scope,
+   * or to deny the request when `required` is set.
    */
   readonly actor: (c: Context<E>) => Actor | undefined | PromiseLike<Actor | undefined>;
 
@@ -31,6 +32,12 @@ export interface HonoAuditOptions<
   readonly context?: (
     c: Context<EContext>,
   ) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+
+  /**
+   * Denies the request when `actor` resolves to `undefined`, instead of running it with no
+   * actor: the middleware throws an `AuditstreamError` (`INVALID_ACTOR`). Defaults to `false`.
+   */
+  readonly required?: boolean | undefined;
 }
 
 /**
@@ -54,6 +61,9 @@ export function auditstream<
   return async (c, next) => {
     const actor = await options.actor(c);
     if (actor === undefined) {
+      if (options.required) {
+        throw missingActorError();
+      }
       await next();
       return;
     }
