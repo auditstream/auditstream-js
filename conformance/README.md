@@ -1,8 +1,8 @@
 # Auditstream Conformance Fixtures
 
-**Spec version:** 0.1.0 (tag: `spec-v0.1.0`)
+**Spec version:** 0.2.0 (tag: `spec-v0.2.0`)
 
-This directory contains the language-neutral conformance fixtures for Auditstream Specification `0.1.0`. Every conforming engine (`auditstream`) and adapter (`auditstream-js` and future language repositories) MUST pass all applicable cases for the tag it pins.
+This directory contains the language-neutral conformance fixtures for Auditstream Specification `0.2.0`. Every conforming engine (`auditstream`) and adapter (`auditstream-js` and future language repositories) MUST pass all applicable cases for the tag it pins.
 
 ## Layout
 
@@ -13,7 +13,8 @@ spec/conformance/
 ├── transport/
 │   ├── encode.json            # Actor + optional context -> canonical JSON & unpadded base64url comment
 │   ├── decode.json            # SQL text -> extracted actor, context, and actor_source
-│   └── precedence.json        # Resolution precedence across set_config, comment, JWT, and unset
+│   ├── precedence.json        # Resolution precedence across set_config, comment, JWT, and unset
+│   └── active-scope.json      # Statements tagged inside or outside an active actor scope
 └── capture/
     ├── kit-t1-t9.json         # Core capture scenarios T1..T9 derived from the pooler test kit
     └── edge-tables.json       # Tables without primary keys, partitioned tables, composite PKs & cascades
@@ -26,7 +27,7 @@ Every fixture JSON file conforms to [fixture.schema.json](fixture.schema.json) a
 ```json
 {
   "spec": "0.1.0",
-  "kind": "transport_encode | transport_decode | transport_precedence | capture",
+  "kind": "transport_encode | transport_decode | transport_precedence | transport_active_scope | capture",
   "cases": [
     {
       "name": "stable-unique-slug",
@@ -60,6 +61,13 @@ Every fixture JSON file conforms to [fixture.schema.json](fixture.schema.json) a
 - Evaluates the strict priority order `set_config` > `comment` > `jwt` > none, including the rule that malformed `set_config` or malformed `auditstream` comments yield `actor_source = "invalid"` and MUST NOT fall through to lower-priority sources.
 - Empty `set_config` (`""`, as PostgreSQL reports after commit) MUST be treated as unset.
 
+### Transport active scope (`transport/active-scope.json`)
+
+- Applies to adapters that tag statements for an active actor scope ([spec/transport.md](../transport.md#statements-that-already-carry-a-tag)). Implementations send `input.sql` through the adapter with `input.active_actor` as the active scope's actor (no active scope when `null`) and decode the statement that would be sent with the [reader extraction algorithm](../transport.md#reader-extraction-algorithm-for-comments).
+- The decoded `actor` (structural JSON equality) and `actor_source` MUST equal `expected.actor` and `expected.actor_source`.
+- Adapters that rewrite statement text MUST leave exactly `expected.auditstream_keys` `auditstream` keys in the trailing comment run and MUST keep every `expected.kept_pairs` pair in it. Adapters that only append SHOULD meet both.
+- When `expected.may_send_unchanged` is `true`, sending `input.sql` byte-for-byte unchanged conforms; when it is `false`, the sent statement MUST differ from `input.sql`.
+
 ### Capture scenarios (`capture/*.json`)
 
 - Each case defines `schema_sql`, `excluded_columns` (per table), and an ordered list of `steps`. Each step carries `sql`, `role` (`"app"` or `"admin"`), and optional `set_config`, `actor_comment`, or `jwt_claims` inputs.
@@ -87,9 +95,9 @@ An implementation MAY skip a case ONLY when the case exercises a layer outside i
 
 ## Release artifact and pinning
 
-Each specification release is tagged `spec-v<version>` in `auditstream/auditstream` (for this release, `spec-v0.1.0`) with a GitHub Release attaching:
+Each specification release is tagged `spec-v<version>` in `auditstream/auditstream` (for this release, `spec-v0.2.0`) with a GitHub Release attaching:
 
-- `auditstream-spec-0.1.0.tar.gz` — created via `git archive --format=tar.gz --prefix=spec/ spec-v0.1.0:spec`
-- `auditstream-spec-0.1.0.tar.gz.sha256` — SHA-256 checksum of the tarball
+- `auditstream-spec-0.2.0.tar.gz` — created via `git archive --format=tar.gz --prefix=spec/ spec-v0.2.0:spec`
+- `auditstream-spec-0.2.0.tar.gz.sha256` — SHA-256 checksum of the tarball
 
 Adapter repositories pin the spec version, tag, and tarball SHA-256 in their `conformance.json` manifest and verify fixture integrity offline in CI.

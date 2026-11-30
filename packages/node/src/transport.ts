@@ -19,7 +19,7 @@ import {
 
 /**
  * Maximum character length of an unpadded base64url actor payload in a trailing SQL comment
- * (`ceil(512 * 4 / 3) = 683` per Auditstream Specification 0.1.0).
+ * (`ceil(512 * 4 / 3) = 683` per Auditstream Specification 0.2.0).
  */
 export const MAX_ENCODED_COMMENT_CHARS: 683 = 683;
 
@@ -97,7 +97,7 @@ function isValidNestedActorObject(value: unknown): boolean {
   );
 }
 
-/** Internal Spec 0.1.0 actor payload validator shared with `history.ts`. */
+/** Internal Spec 0.2.0 actor payload validator shared with `history.ts`. */
 export function isValidActorObject(value: unknown): boolean {
   try {
     if (!isPlainObject(value) || hasForbiddenPrototypeKey(value)) {
@@ -122,7 +122,7 @@ export function isValidActorObject(value: unknown): boolean {
   }
 }
 
-/** Internal Spec 0.1.0 context payload validator shared with `history.ts`. */
+/** Internal Spec 0.2.0 context payload validator shared with `history.ts`. */
 export function isValidContextObject(value: unknown): value is Record<string, unknown> {
   try {
     if (!isPlainObject(value) || hasForbiddenPrototypeKey(value)) {
@@ -977,7 +977,7 @@ function rawJsonHasInvalidEscape(raw: string): boolean {
 }
 
 /**
- * Validates `scope` against Auditstream Specification 0.1.0, serializes it into canonical
+ * Validates `scope` against Auditstream Specification 0.2.0, serializes it into canonical
  * compact UTF-8 JSON (key order `type`, `id`, `onBehalfOf`, `tenant`, `context`), and
  * returns the RFC 4648 unpadded base64url representation suitable for `/*auditstream='...'*\/`.
  *
@@ -996,7 +996,7 @@ export function encodeScope(scope: AuditScope): string {
 }
 
 /**
- * Validates `scope` against Auditstream Specification 0.1.0 and returns the canonical
+ * Validates `scope` against Auditstream Specification 0.2.0 and returns the canonical
  * compact UTF-8 JSON string for `SELECT set_config('auditstream.actor', $1, true)`.
  *
  * @throws {@link AuditstreamError} if the actor/context is invalid or exceeds 512 UTF-8 bytes.

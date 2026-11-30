@@ -56,7 +56,7 @@ function collectSourceFiles(dir: string): string[] {
   return results;
 }
 
-describe("audit.as() validation (spec 0.1.0)", () => {
+describe("audit.as() validation (spec 0.2.0)", () => {
   it("accepts all five valid actor types", async () => {
     const types: ActorType[] = ["user", "api_key", "ai_agent", "service", "system"];
     for (const type of types) {

@@ -76,14 +76,20 @@ function splitActorAndContext(raw: Record<string, unknown>): {
 const SKIPPED_PRECEDENCE_REASON =
   "precedence across set_config, comment, and JWT is resolved inside PostgreSQL triggers; covered by engine integration suite";
 
-describe("Spec 0.1.1 conformance fixtures", () => {
+/** Spec version this package targets; `conformance.json` pins its release. */
+const SPEC_VERSION = "0.2.0";
+
+/** The fixture files of spec-v0.2.0 still carry the first version in their `spec` field. */
+const FIXTURE_SPEC_FIELD = "0.1.0";
+
+describe(`Spec ${SPEC_VERSION} conformance fixtures`, () => {
   it("conformance directory is non-empty and matches every SHA-256 pinned in conformance.json", () => {
     expect(existsSync(MANIFEST_PATH)).toBe(true);
     expect(existsSync(CONFORMANCE_DIR)).toBe(true);
 
     const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as ConformanceManifest;
-    expect(manifest.specVersion).toBe("0.1.1");
-    expect(manifest.tag).toBe("spec-v0.1.1");
+    expect(manifest.specVersion).toBe(SPEC_VERSION);
+    expect(manifest.tag).toBe(`spec-v${SPEC_VERSION}`);
     expect(manifest.tarballSha256).toMatch(/^[a-f0-9]{64}$/);
 
     const actualFiles = listFilesRecursive(CONFORMANCE_DIR);
@@ -103,7 +109,7 @@ describe("Spec 0.1.1 conformance fixtures", () => {
     const fixture = JSON.parse(
       readFileSync(join(CONFORMANCE_DIR, "transport/encode.json"), "utf8"),
     ) as { spec: string; cases: EncodeCase[] };
-    expect(fixture.spec).toBe("0.1.0");
+    expect(fixture.spec).toBe(FIXTURE_SPEC_FIELD);
     expect(fixture.cases.length).toBeGreaterThanOrEqual(10);
 
     const originalBuffer = globalThis.Buffer;
@@ -130,7 +136,7 @@ describe("Spec 0.1.1 conformance fixtures", () => {
     const fixture = JSON.parse(
       readFileSync(join(CONFORMANCE_DIR, "transport/decode.json"), "utf8"),
     ) as { spec: string; cases: DecodeCase[] };
-    expect(fixture.spec).toBe("0.1.0");
+    expect(fixture.spec).toBe(FIXTURE_SPEC_FIELD);
     expect(fixture.cases.length).toBeGreaterThanOrEqual(10);
 
     const originalBuffer = globalThis.Buffer;
@@ -151,7 +157,7 @@ describe("Spec 0.1.1 conformance fixtures", () => {
     const fixture = JSON.parse(
       readFileSync(join(CONFORMANCE_DIR, "transport/precedence.json"), "utf8"),
     ) as { spec: string; cases: PrecedenceCase[] };
-    expect(fixture.spec).toBe("0.1.0");
+    expect(fixture.spec).toBe(FIXTURE_SPEC_FIELD);
     expect(fixture.cases.length).toBeGreaterThan(0);
 
     const skipped = new Map<string, string>();

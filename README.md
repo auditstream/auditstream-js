@@ -15,7 +15,7 @@ TypeScript adapters and query helpers for [Auditstream](https://github.com/audit
 
 Application code never writes audit rows directly. These packages propagate the active actor through `AsyncLocalStorage` and attach it to outgoing SQL queries so database capture triggers record who acted — including delegated AI agents (`onBehalfOf`).
 
-**Status:** v0.3.0 (pre-1.0), targeting [Auditstream Specification 0.1.1 (`spec-v0.1.1`)](https://github.com/auditstream/auditstream/tree/spec-v0.1.1/spec).
+**Status:** v0.3.0 (pre-1.0), targeting [Auditstream Specification 0.2.0 (`spec-v0.2.0`)](https://github.com/auditstream/auditstream/tree/spec-v0.2.0/spec).
 
 ## Packages
 
@@ -87,7 +87,7 @@ Runnable end-to-end apps with real engine-generated migrations and live PostgreS
 
 ## Specification conformance
 
-`@auditstream/node` pins the `spec-v0.1.1` conformance fixtures in [`conformance.json`](conformance.json) (verified by SHA-256) and runs every transport encode/decode test case in CI (`packages/node/test/conformance.test.ts`), including without `globalThis.Buffer`.
+`@auditstream/node` pins the `spec-v0.2.0` conformance fixtures in [`conformance.json`](conformance.json) (verified by SHA-256) and runs every transport encode and decode case in CI (`packages/node/test/conformance.test.ts`), including without `globalThis.Buffer`. The active-scope cases run through every driver wrapper (`packages/node/test/active-scope.test.ts`) and the Prisma comments plugin (`packages/prisma/test/active-scope.test.ts`).
 
 ## Local development
 
