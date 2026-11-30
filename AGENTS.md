@@ -13,6 +13,7 @@ Local quality gates (workspace added in JA1, CI checks in JA2):
 pnpm install --frozen-lockfile                            # install workspace dependencies
 pnpm check                                                # biome ci, typecheck, build and tests via Turborepo
 pnpm test:workers                                         # Cloudflare Workers (workerd) runtime smoke test
+pnpm test:packed                                          # unit and integration suites against the packed tarballs in a clean project
 pnpm --filter @auditstream/test-utils test:integration    # Postgres + PgBouncer harness test
 pnpm changeset                                            # add a changeset (required for package changes)
 ```
@@ -27,7 +28,7 @@ pnpm-workspace.yaml         workspaces (`packages/*`, `examples/*`) and dependen
 turbo.json                  Turborepo task graph
 biome.json                  Biome formatting and lint rules
 tsconfig.base.json          strict TS 6.0 config (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `isolatedDeclarations`)
-scripts/                    workspace verification and runtime smoke runners (`smoke-runtimes.mjs`, `smoke-workers.mjs`, `check-packages.mjs`)
+scripts/                    workspace verification and runtime smoke runners (`smoke-runtimes.mjs`, `smoke-workers.mjs`, `check-packages.mjs`, `test-packed.mjs`)
 packages/
   node/                     @auditstream/node: AsyncLocalStorage context, audit.as(), audit.log(), /express, /hono, /next, /pg, /postgres-js, /neon-http
   prisma/                   @auditstream/prisma: Prisma 7.1+ SQL comments plugin and set_config fallback

@@ -1,5 +1,5 @@
 import type { AddressInfo } from "node:net";
-import express, { type ErrorRequestHandler, type Express } from "express";
+import express, { type ErrorRequestHandler, type Express, type RequestHandler } from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { auditstream } from "../src/express.js";
 import { type Actor, AuditstreamError, audit } from "../src/index.js";
@@ -223,6 +223,37 @@ describe("@auditstream/node/express", () => {
       expect((receivedErrors[1] as Error).message).toBe("async resolver boom");
       expect(receivedErrors[2]).toBeInstanceOf(AuditstreamError);
       expect((receivedErrors[2] as AuditstreamError).code).toBe("INVALID_ACTOR");
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("calls next() inside the scope when an earlier middleware already started the response (#142)", async () => {
+    const app = express();
+    const startStream: RequestHandler = (_req, res, next) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.flushHeaders();
+      next();
+    };
+    const finish: RequestHandler = (_req, res) => {
+      res.end(`data: ${audit.current()?.actor.id ?? "none"}`);
+    };
+    const actor: Actor = { type: "user", id: "usr_stream" };
+    app.get("/sync", startStream, auditstream({ actor: () => actor }), finish);
+    app.get("/async", startStream, auditstream({ actor: async () => actor }), finish);
+    app.get("/none", startStream, auditstream({ actor: () => undefined }), finish);
+
+    const started = await startServer(app);
+    try {
+      for (const [path, id] of [
+        ["/sync", "usr_stream"],
+        ["/async", "usr_stream"],
+        ["/none", "none"],
+      ] as const) {
+        const res = await fetch(`${started.url}${path}`, { signal: AbortSignal.timeout(5_000) });
+        expect(res.status).toBe(200);
+        expect(await res.text()).toBe(`data: ${id}`);
+      }
     } finally {
       await started.close();
     }
