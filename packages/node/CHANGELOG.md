@@ -1,5 +1,15 @@
 # @auditstream/node
 
+## 0.4.0
+
+### Minor Changes
+
+- a3cf71c: BREAKING: `audit.log()` applies the action rules of Auditstream Specification 0.2.0 before it calls the executor. An action with control characters or with leading or trailing white space now throws `AuditstreamError` with the code `INVALID_EVENT`; databases migrated with engine 0.2.0 reject it anyway, which aborts the caller's transaction. Trim the action before you pass it. Reserved names are compared by ASCII letters only, so `"\u0131nsert"` is accepted, as the database does.
+
+### Patch Changes
+
+- 6d698df: Target Auditstream Specification 0.2.0: pin the `spec-v0.2.0` conformance fixtures and run the active-scope cases through every driver wrapper and the Prisma comments plugin. The documentation comments name 0.2.0, and the message for an invalid actor in `parseExportRecord()` no longer names a version. No behavior changes.
+
 ## 0.3.0
 
 ### Minor Changes
