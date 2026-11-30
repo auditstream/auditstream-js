@@ -94,6 +94,7 @@
     "ajv": "catalog:",
     "ajv-formats": "catalog:",
     "express": "catalog:",
+    "express-v4": "catalog:",
     "fast-check": "catalog:",
     "hono": "catalog:",
     "next": "catalog:",

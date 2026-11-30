@@ -1,7 +1,14 @@
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
-import express, { type ErrorRequestHandler, type Express, type RequestHandler } from "express";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { auditstream } from "../src/express.js";
+import express5, {
+  type ErrorRequestHandler,
+  type Express,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from "express";
+import { afterAll, beforeAll, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { auditstream, type ExpressAuditOptions } from "../src/express.js";
 import { type Actor, AuditstreamError, audit } from "../src/index.js";
 
 class Semaphore {
@@ -53,7 +60,23 @@ async function startServer(app: Express): Promise<{ url: string; close: () => Pr
   };
 }
 
-describe("@auditstream/node/express", () => {
+const load = createRequire(import.meta.url);
+const versionOf = (name: string): string =>
+  (load(`${name}/package.json`) as { version: string }).version;
+
+const versions: ReadonlyArray<readonly [string, typeof express5]> = [
+  [versionOf("express-v4"), load("express-v4") as typeof express5],
+  [versionOf("express"), express5],
+];
+
+it("covers both supported Express majors", () => {
+  expect(versions.map(([version]) => version)).toEqual([
+    expect.stringMatching(/^4\.21\./),
+    expect.stringMatching(/^5\./),
+  ]);
+});
+
+describe.each(versions)("@auditstream/node/express on Express %s", (_version, express) => {
   const semaphore = new Semaphore(5);
   let serverUrl = "";
   let closeServer: () => Promise<void> = async () => {};
@@ -228,6 +251,320 @@ describe("@auditstream/node/express", () => {
     }
   });
 
+  it("supports typed Express Request generics via explicit type arg, parameter annotation, and narrowed params", async () => {
+    interface AuthedRequest extends Request {
+      user?: { id: string; tenantId?: string };
+      traceTag?: string;
+    }
+
+    type OrgRequest = Request<{ orgId: string }> & {
+      user?: { id: string };
+    };
+
+    const app = express();
+
+    // Upstream auth middleware populates typed properties on `req`.
+    app.use("/api", (req, _res, next) => {
+      const authed = req as AuthedRequest;
+      const userId = req.header("x-user-id");
+      const tenantId = req.header("x-tenant-id");
+      if (userId) {
+        authed.user = tenantId ? { id: userId, tenantId } : { id: userId };
+      }
+      const traceTag = req.header("x-trace-tag");
+      if (traceTag) {
+        authed.traceTag = traceTag;
+      }
+      next();
+    });
+
+    // 1. Explicit generic `auditstream<AuthedRequest>({ ... })` with zero casts in callbacks
+    app.use(
+      "/api/explicit",
+      auditstream<AuthedRequest>({
+        actor: (req) => {
+          expectTypeOf(req.user).toEqualTypeOf<{ id: string; tenantId?: string } | undefined>();
+          if (!req.user) {
+            return undefined;
+          }
+          return req.user.tenantId
+            ? { type: "user", id: req.user.id, tenant: req.user.tenantId }
+            : { type: "user", id: req.user.id };
+        },
+        context: (req) => {
+          expectTypeOf(req.traceTag).toEqualTypeOf<string | undefined>();
+          return req.traceTag ? { requestId: req.traceTag, source: "express-explicit" } : undefined;
+        },
+      }),
+    );
+
+    // 2. Parameter-annotated inference propagates `AuthedRequest` into `context` automatically
+    app.use(
+      "/api/annotated",
+      auditstream({
+        actor: (req: AuthedRequest) => (req.user ? { type: "user", id: req.user.id } : undefined),
+        context: (req) => {
+          expectTypeOf(req.traceTag).toEqualTypeOf<string | undefined>();
+          return req.traceTag
+            ? { requestId: req.traceTag, source: "express-annotated" }
+            : undefined;
+        },
+      }),
+    );
+
+    // 3. Narrowed route-params request subtype satisfies `TRequest extends Request`
+    const orgMiddleware = auditstream<OrgRequest>({
+      actor: (req) => {
+        expectTypeOf(req.params.orgId).toEqualTypeOf<string>();
+        return req.user ? { type: "user", id: req.user.id, tenant: req.params.orgId } : undefined;
+      },
+    });
+    app.get("/api/orgs/:orgId", orgMiddleware, (_req, res) => {
+      res.json({ scope: audit.current() ?? null });
+    });
+
+    app.get("/api/explicit", (_req, res) => {
+      res.json({ scope: audit.current() ?? null });
+    });
+    app.get("/api/annotated", (_req, res) => {
+      res.json({ scope: audit.current() ?? null });
+    });
+
+    const started = await startServer(app);
+    try {
+      const explicitRes = await fetch(`${started.url}/api/explicit`, {
+        headers: { "x-user-id": "usr_exp_1", "x-tenant-id": "org_1", "x-trace-tag": "req_exp_1" },
+      });
+      expect(explicitRes.status).toBe(200);
+      expect(await explicitRes.json()).toEqual({
+        scope: {
+          actor: { type: "user", id: "usr_exp_1", tenant: "org_1" },
+          context: { requestId: "req_exp_1", source: "express-explicit" },
+        },
+      });
+
+      const annotatedRes = await fetch(`${started.url}/api/annotated`, {
+        headers: { "x-user-id": "usr_exp_2", "x-trace-tag": "req_exp_2" },
+      });
+      expect(annotatedRes.status).toBe(200);
+      expect(await annotatedRes.json()).toEqual({
+        scope: {
+          actor: { type: "user", id: "usr_exp_2" },
+          context: { requestId: "req_exp_2", source: "express-annotated" },
+        },
+      });
+
+      const orgRes = await fetch(`${started.url}/api/orgs/org_77`, {
+        headers: { "x-user-id": "usr_exp_3" },
+      });
+      expect(orgRes.status).toBe(200);
+      expect(await orgRes.json()).toEqual({
+        scope: { actor: { type: "user", id: "usr_exp_3", tenant: "org_77" } },
+      });
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("supports typed Express res.locals generics and does not call next() when a resolver already sent a response", async () => {
+    interface AuthLocals {
+      user?: { id: string; tenantId?: string };
+      requestTag?: string;
+    }
+
+    const blockedHandlerSpy = vi.fn();
+    const app = express();
+
+    app.use("/locals", (req, res, next) => {
+      const userId = req.header("x-user-id");
+      const tenantId = req.header("x-tenant-id");
+      if (userId) {
+        res.locals.user = tenantId ? { id: userId, tenantId } : { id: userId };
+      }
+      const tag = req.header("x-trace-tag");
+      if (tag) {
+        res.locals.requestTag = tag;
+      }
+      next();
+    });
+
+    // 1. Explicit <Request, AuthLocals>
+    app.use(
+      "/locals/explicit",
+      auditstream<Request, AuthLocals>({
+        actor: (_req, res) => {
+          expectTypeOf(res.locals.user).toEqualTypeOf<
+            { id: string; tenantId?: string } | undefined
+          >();
+          const user = res.locals.user;
+          if (!user) {
+            return undefined;
+          }
+          return user.tenantId
+            ? { type: "user", id: user.id, tenant: user.tenantId }
+            : { type: "user", id: user.id };
+        },
+        context: (_req, res) => {
+          expectTypeOf(res.locals.requestTag).toEqualTypeOf<string | undefined>();
+          return res.locals.requestTag
+            ? { requestId: res.locals.requestTag, source: "locals-explicit" }
+            : undefined;
+        },
+      }),
+    );
+
+    // 2. Parameter-annotated `res: Response<unknown, AuthLocals>` propagates into `context`
+    app.use(
+      "/locals/annotated",
+      auditstream({
+        actor: (_req, res: Response<unknown, AuthLocals>) =>
+          res.locals.user ? { type: "user", id: res.locals.user.id } : undefined,
+        context: (_req, res) => {
+          expectTypeOf(res.locals.requestTag).toEqualTypeOf<string | undefined>();
+          return res.locals.requestTag
+            ? { requestId: res.locals.requestTag, source: "locals-annotated" }
+            : undefined;
+        },
+      }),
+    );
+
+    // 3. Default unparameterized `res.locals` values are `unknown`, never `any`
+    app.use(
+      "/locals/default",
+      auditstream({
+        actor: (_req, res) => {
+          expectTypeOf(res.locals.user).toEqualTypeOf<unknown>();
+          const user = res.locals.user;
+          if (
+            typeof user === "object" &&
+            user !== null &&
+            "id" in user &&
+            typeof user.id === "string"
+          ) {
+            return { type: "user", id: user.id };
+          }
+          return undefined;
+        },
+      }),
+    );
+
+    // 4. Short-circuit response inside sync/async actor or context must NOT invoke downstream handler
+    app.use(
+      "/locals/short-circuit-sync",
+      auditstream<Request, AuthLocals>({
+        actor: (req, res) => {
+          if (req.header("x-short") === "sync-actor") {
+            res.status(401).json({ error: "sync-denied" });
+            return undefined;
+          }
+          return { type: "user", id: "usr_ctx_short" };
+        },
+        context: (req, res) => {
+          if (req.header("x-short") === "sync-context") {
+            res.status(403).json({ error: "sync-context-denied" });
+            return undefined;
+          }
+          if (req.header("x-short") === "async-context") {
+            return Promise.resolve().then(() => {
+              res.status(403).json({ error: "async-context-denied" });
+              return undefined;
+            });
+          }
+          return { source: "locals" };
+        },
+      }),
+    );
+
+    app.use(
+      "/locals/short-circuit-async",
+      auditstream<Request, AuthLocals>({
+        actor: async (req, res) => {
+          await Promise.resolve();
+          if (req.header("x-short") === "async-actor") {
+            res.status(401).json({ error: "async-denied" });
+            return undefined;
+          }
+          return { type: "user", id: "usr_async_ctx_short" };
+        },
+        context: async (req, res) => {
+          await Promise.resolve();
+          if (req.header("x-short") === "async-actor-context") {
+            res.status(403).json({ error: "async-actor-context-denied" });
+            return undefined;
+          }
+          return { source: "locals" };
+        },
+      }),
+    );
+
+    app.get("/locals/explicit", (_req, res) => {
+      res.json({ scope: audit.current() ?? null });
+    });
+    app.get("/locals/annotated", (_req, res) => {
+      res.json({ scope: audit.current() ?? null });
+    });
+    app.get("/locals/default", (_req, res) => {
+      res.json({ scope: audit.current() ?? null });
+    });
+    app.get("/locals/short-circuit-sync", (_req, res) => {
+      blockedHandlerSpy();
+      res.json({ ok: true });
+    });
+    app.get("/locals/short-circuit-async", (_req, res) => {
+      blockedHandlerSpy();
+      res.json({ ok: true });
+    });
+
+    const started = await startServer(app);
+    try {
+      const explicitRes = await fetch(`${started.url}/locals/explicit`, {
+        headers: { "x-user-id": "usr_loc_1", "x-tenant-id": "org_loc", "x-trace-tag": "req_loc_1" },
+      });
+      expect(explicitRes.status).toBe(200);
+      expect(await explicitRes.json()).toEqual({
+        scope: {
+          actor: { type: "user", id: "usr_loc_1", tenant: "org_loc" },
+          context: { requestId: "req_loc_1", source: "locals-explicit" },
+        },
+      });
+
+      const annotatedRes = await fetch(`${started.url}/locals/annotated`, {
+        headers: { "x-user-id": "usr_loc_2", "x-trace-tag": "req_loc_2" },
+      });
+      expect(annotatedRes.status).toBe(200);
+      expect(await annotatedRes.json()).toEqual({
+        scope: {
+          actor: { type: "user", id: "usr_loc_2" },
+          context: { requestId: "req_loc_2", source: "locals-annotated" },
+        },
+      });
+
+      const defaultRes = await fetch(`${started.url}/locals/default`, {
+        headers: { "x-user-id": "usr_loc_3" },
+      });
+      expect(defaultRes.status).toBe(200);
+      expect(await defaultRes.json()).toEqual({
+        scope: { actor: { type: "user", id: "usr_loc_3" } },
+      });
+
+      for (const [path, mode, expectedStatus] of [
+        ["/locals/short-circuit-sync", "sync-actor", 401],
+        ["/locals/short-circuit-sync", "sync-context", 403],
+        ["/locals/short-circuit-sync", "async-context", 403],
+        ["/locals/short-circuit-async", "async-actor", 401],
+        ["/locals/short-circuit-async", "async-actor-context", 403],
+      ] as const) {
+        const res = await fetch(`${started.url}${path}`, {
+          headers: { "x-short": mode },
+        });
+        expect(res.status).toBe(expectedStatus);
+      }
+      expect(blockedHandlerSpy).not.toHaveBeenCalled();
+    } finally {
+      await started.close();
+    }
+  });
+
   it("calls next() inside the scope when an earlier middleware already started the response (#142)", async () => {
     const app = express();
     const startStream: RequestHandler = (_req, res, next) => {
@@ -257,5 +594,215 @@ describe("@auditstream/node/express", () => {
     } finally {
       await started.close();
     }
+  });
+
+  it("reaches the handler when an earlier middleware flushes headers while the resolvers run (#142)", async () => {
+    const app = express();
+    const flushLater: RequestHandler = (_req, res, next) => {
+      next();
+      res.flushHeaders();
+    };
+    const finish: RequestHandler = (_req, res) => {
+      res.end(`data: ${audit.current()?.actor.id ?? "none"}`);
+    };
+    const tick = (): Promise<void> => new Promise((resolveTick) => setImmediate(resolveTick));
+    const actor: Actor = { type: "user", id: "usr_late" };
+    app.get("/actor", flushLater, auditstream({ actor: () => tick().then(() => actor) }), finish);
+    app.get(
+      "/context",
+      flushLater,
+      auditstream({ actor: () => actor, context: () => tick().then(() => ({ source: "sse" })) }),
+      finish,
+    );
+
+    const started = await startServer(app);
+    try {
+      for (const path of ["/actor", "/context"]) {
+        const res = await fetch(`${started.url}${path}`, { signal: AbortSignal.timeout(5_000) });
+        expect(await res.text()).toBe("data: usr_late");
+      }
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("stops when a resolver ends a response that an earlier middleware started", async () => {
+    const handler = vi.fn();
+    const app = express();
+    app.get(
+      "/stream",
+      (_req, res, next) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.flushHeaders();
+        next();
+      },
+      auditstream({
+        actor: (_req, res) => {
+          res.end("event: denied");
+          return { type: "user", id: "usr_denied" };
+        },
+      }),
+      handler,
+    );
+
+    const started = await startServer(app);
+    try {
+      const res = await fetch(`${started.url}/stream`, { signal: AbortSignal.timeout(5_000) });
+      expect(await res.text()).toBe("event: denied");
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("does not run the route when a timeout ends the response while the resolvers run", async () => {
+    const handler = vi.fn();
+    const app = express();
+    app.get(
+      "/slow",
+      (_req, res, next) => {
+        setImmediate(() => res.status(503).end("timeout"));
+        next();
+      },
+      auditstream({
+        actor: async () => {
+          await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+          return { type: "user", id: "usr_slow" };
+        },
+      }),
+      handler,
+    );
+
+    const started = await startServer(app);
+    try {
+      const res = await fetch(`${started.url}/slow`, { signal: AbortSignal.timeout(5_000) });
+      expect([res.status, await res.text()]).toEqual([503, "timeout"]);
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 60));
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("calls next() when an earlier middleware ended the response on purpose", async () => {
+    const seen: Array<string | undefined> = [];
+    const app = express();
+    app.get(
+      "/after",
+      (_req, res, next) => {
+        res.end("accepted");
+        next();
+      },
+      auditstream({ actor: () => ({ type: "system", id: "worker" }) }),
+      () => {
+        seen.push(audit.current()?.actor.id);
+      },
+    );
+
+    const started = await startServer(app);
+    try {
+      const res = await fetch(`${started.url}/after`, { signal: AbortSignal.timeout(5_000) });
+      expect(await res.text()).toBe("accepted");
+      expect(seen).toEqual(["worker"]);
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("does not detect a response that a resolver sends later (#143)", async () => {
+    const seen: string[] = [];
+    const app = express();
+    app.get(
+      "/later",
+      auditstream({
+        actor: (_req, res) => {
+          // Like res.render() with an asynchronous engine, or res.sendFile().
+          setImmediate(() => {
+            if (!res.headersSent) {
+              res.status(401).end("denied too late");
+            }
+          });
+          return undefined;
+        },
+      }),
+      (_req, res) => {
+        seen.push(audit.current()?.actor.id ?? "no scope");
+        res.json({ ok: true });
+      },
+    );
+
+    const started = await startServer(app);
+    try {
+      const res = await fetch(`${started.url}/later`, { signal: AbortSignal.timeout(5_000) });
+      expect(res.status).toBe(200);
+      expect(seen).toEqual(["no scope"]);
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("denies a request when a resolver throws, and forwards errors thrown after a response (#143)", async () => {
+    const handler = vi.fn();
+    const errors: string[] = [];
+    const app = express();
+    const boom = (): never => {
+      throw new Error("denied");
+    };
+    const answered = (res: Response): never => {
+      res.status(401).json({ error: "denied" });
+      throw new Error("after the response");
+    };
+    const actor: Actor = { type: "user", id: "usr_1" };
+    app.get("/throw", auditstream({ actor: boom }), handler);
+    app.get("/reject", auditstream({ actor: async () => boom() }), handler);
+    app.get("/sync", auditstream({ actor: (_req, res) => answered(res) }), handler);
+    app.get("/async", auditstream({ actor: async (_req, res) => answered(res) }), handler);
+    app.get(
+      "/context",
+      auditstream({ actor: () => actor, context: (_req, res) => answered(res) }),
+      handler,
+    );
+    app.get(
+      "/async-context",
+      auditstream({ actor: () => actor, context: async (_req, res) => answered(res) }),
+      handler,
+    );
+    const onError: ErrorRequestHandler = (error: Error, _req, res, _next) => {
+      errors.push(error.message);
+      if (!res.headersSent) {
+        res.status(403).json({ error: error.message });
+      }
+    };
+    app.use(onError);
+
+    const started = await startServer(app);
+    try {
+      for (const [path, status, message] of [
+        ["/throw", 403, "denied"],
+        ["/reject", 403, "denied"],
+        ["/sync", 401, "after the response"],
+        ["/async", 401, "after the response"],
+        ["/context", 401, "after the response"],
+        ["/async-context", 401, "after the response"],
+      ] as const) {
+        const res = await fetch(`${started.url}${path}`, { signal: AbortSignal.timeout(5_000) });
+        expect([path, res.status]).toEqual([path, status]);
+        expect(errors.splice(0)).toEqual([message]);
+      }
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("keeps the 0.4 option types (#144)", () => {
+    const shared: ExpressAuditOptions = {
+      actor: (req: Request) => {
+        const id = req.header("x-user-id");
+        return id ? { type: "user", id } : undefined;
+      },
+    };
+    expectTypeOf(shared.actor).parameters.toEqualTypeOf<[req: Request]>();
+    expectTypeOf(auditstream(shared)).toEqualTypeOf<RequestHandler>();
   });
 });

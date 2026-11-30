@@ -142,9 +142,9 @@ interface AuthedRequest extends Request {
 const app = express();
 // Mount after authentication middleware populates `req.user` from a verified session or JWT.
 app.use(
-  auditstream({
+  auditstream<AuthedRequest>({
     actor: (req) => {
-      const user = (req as AuthedRequest).user;
+      const user = req.user;
       return user ? { type: "user", id: user.id, ...(user.tenantId ? { tenant: user.tenantId } : {}) } : undefined;
     },
     context: (req) => {
@@ -158,6 +158,10 @@ app.use(
 ```
 
 Always validate and bound client-supplied headers such as `x-request-id` (and opt-in `userAgent`) before placing them in `context`, so oversized or malformed headers cannot exceed the 512-byte serialized actor+context payload limit (`PAYLOAD_TOO_LARGE`).
+
+Resolvers also receive `res`. If your auth middleware stores the identity in `res.locals`, pass a second type parameter: `auditstream<Request, AuthLocals>({ actor: (_req, res) => ... })`.
+
+**Denying a request:** the resolver names the actor; it does not replace your auth middleware. To stop a request, throw or reject: the error goes to your Express error handler and the route does not run. A resolver may also answer with a complete response, such as `res.status(401).json(...)`. A response that finishes later (`res.render()` with an asynchronous engine, `res.sendFile()`, a stream) is not detected, and the route runs. An error thrown after a response still reaches the error handler, so check `res.headersSent` there. Returning `undefined` runs the route with no actor.
 
 #### Hono (`@auditstream/node/hono`)
 
@@ -174,6 +178,27 @@ app.use(
     actor: async (c) => {
       const s = await verifySession(c.req.header("authorization"));
       return s ? { type: "user", id: s.id, ...(s.tenantId ? { tenant: s.tenantId } : {}) } : undefined;
+    },
+  }),
+);
+```
+
+In a typed `Hono<AppEnv>` app, pass your `Env` (`auditstream<AppEnv>({ ... })`) or wrap with `createFactory<AppEnv>().createMiddleware(...)`, so `c.get(...)`, `c.var` and `c.env` are typed in the resolvers. Without it, `c.get("typo")` compiles, returns `undefined` and runs the request with no actor:
+
+```ts
+import { auditstream } from "@auditstream/node/hono";
+import { Hono } from "hono";
+import type { JwtVariables } from "hono/jwt";
+
+type AppEnv = { Variables: JwtVariables<{ sub?: unknown } | undefined> };
+const app = new Hono<AppEnv>();
+app.use(
+  "/api/*",
+  auditstream<AppEnv>({
+    actor: (c) => {
+      const rawSub = c.get("jwtPayload")?.sub;
+      const sub = typeof rawSub === "string" ? rawSub.trim() : "";
+      return sub.length > 0 ? { type: "user", id: sub } : undefined;
     },
   }),
 );
