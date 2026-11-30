@@ -135,7 +135,7 @@ jobs:
     if: needs.version.outputs.should_publish == 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/packed.yml
+    uses: $/.github/workflows/packed.yml
 
   publish:
     needs:
