@@ -88,7 +88,11 @@ function recordingNeon(): { readonly sql: NeonHttpClientLike; readonly texts: st
     texts.push(text);
     return Promise.resolve([]);
   };
-  const client = Object.assign(query, { query });
+  const client = Object.assign((text: string) => query(text), {
+    query,
+    transaction: (callback: (txn: unknown) => Promise<unknown[]>[]) =>
+      Promise.all(callback(client)),
+  });
   return { sql: wrapNeonHttp(client as unknown as NeonHttpClientLike), texts };
 }
 
@@ -151,6 +155,17 @@ const ADAPTERS: ReadonlyArray<readonly [name: string, send: Send]> = [
     async (text) => {
       const { sql, texts } = recordingNeon();
       await (sql as unknown as { query: Send }).query(text);
+      return onlyText(texts);
+    },
+  ],
+  [
+    "wrapNeonHttp transaction(callback) query(text)",
+    async (text) => {
+      const { sql, texts } = recordingNeon();
+      const { transaction } = sql as unknown as {
+        transaction: (callback: (txn: { query: Send }) => Promise<unknown>[]) => Promise<unknown>;
+      };
+      await transaction((txn) => [txn.query(text)]);
       return onlyText(texts);
     },
   ],

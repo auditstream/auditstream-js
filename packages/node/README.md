@@ -85,7 +85,7 @@ await audit.as({ type: "user", id: "usr_42" }, async () => {
 
 - `@auditstream/node/pg` — `wrapPgPool()` for `node-postgres` (`pg.Pool`) and Neon WebSocket (`@neondatabase/serverless` `Pool`); reads the actor at `pool.query()` entry, preserves `AsyncLocalStorage` across queued `pool.connect()` callbacks, and drops `name` on tagged queries to prevent prepared-statement cache leaks.
 - `@auditstream/node/postgres-js` — `wrapPostgresJs()` for `postgres.js`; tags `sql.unsafe()` across `sql.begin()`, nested `savepoint()`, and `sql.reserve()`, forcing `prepare: false` on tagged queries. Tagged-template calls (`` sql`...` ``) pass through untouched, so they record `actor = NULL`, or the actor of a tag already in their text; use `sql.unsafe()` or a query builder that compiles to `unsafe()`.
-- `@auditstream/node/neon-http` — `wrapNeonHttp()` for `@neondatabase/serverless` `neon()`; tags `sql.query()` and array-form `sql.transaction([sql.query(...)])` batches. Tagged-template calls (`` sql`...` ``) and callback-form `sql.transaction((txn) => ...)` pass through untouched, so they record `actor = NULL`, or the actor of a tag already in their text; use `sql.query()` and array-form transactions.
+- `@auditstream/node/neon-http` — `wrapNeonHttp()` for `@neondatabase/serverless` `neon()`; tags `sql.query()` and the queries of `sql.transaction([sql.query(...)])` and `sql.transaction((txn) => [txn.query(...)])`. Tagged-template calls (`` sql`...` `` and `` txn`...` ``) pass through untouched, so they record `actor = NULL`, or the actor of a tag already in their text; use `query()`.
 
 #### Actor precedence: the active scope wins
 

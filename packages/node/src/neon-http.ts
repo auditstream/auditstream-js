@@ -19,6 +19,28 @@ export interface NeonHttpClientLike {
 
 const wrappedClients = new WeakSet<object>();
 
+type AnyFunction = (...args: unknown[]) => unknown;
+
+function isNeonClient(value: unknown): value is NeonHttpClientLike {
+  return typeof value === "function" && typeof (value as { query?: unknown }).query === "function";
+}
+
+/**
+ * Wraps `transaction()` so the client that the driver passes to a callback tags its queries. The
+ * queries themselves come from the driver, which rejects anything else in a transaction.
+ */
+function wrapTransaction(target: object, transaction: AnyFunction): AnyFunction {
+  return (queriesOrCallback, ...rest) => {
+    if (typeof queriesOrCallback !== "function") {
+      return transaction.call(target, queriesOrCallback, ...rest);
+    }
+    const callback = queriesOrCallback as AnyFunction;
+    const withWrappedClient: AnyFunction = (client, ...args) =>
+      callback(isNeonClient(client) ? wrapNeonHttp(client) : client, ...args);
+    return transaction.call(target, withWrappedClient, ...rest);
+  };
+}
+
 function tagQueryText(text: string): string {
   const scope = audit.current();
   // Inside a scope the active actor replaces any existing tag; outside one an explicit tag is kept.
@@ -38,13 +60,14 @@ function tagQueryText(text: string): string {
  * - **Batches and HTTP transactions:** Neon HTTP queries are lazy and execute when awaited or
  *   passed to `sql.transaction([...])` / Drizzle `db.batch([...])`. The actor is read
  *   synchronously when `query()` is called, so every query in a batch or HTTP transaction
- *   retains the actor active where that query was built.
+ *   retains the actor active where that query was built. The client passed to a
+ *   `sql.transaction((txn) => [...])` callback is wrapped the same way.
  * - **Active scope wins:** inside an `audit.as()` scope, a tag for another actor (for example from a
  *   reused or prepared query) is replaced with the active scope's tag, keeping other sqlcommenter
  *   keys; a statement already tagged for the active scope is sent unchanged. Outside any scope a
  *   tag is kept.
- * - **Tagged-template calls untouched:** template-literal invocations pass through untouched
- *   without tagging because the SQL text is constructed inside `@neondatabase/serverless`.
+ * - **Tagged-template calls untouched:** template-literal invocations, also of the client in a
+ *   transaction callback, pass through untouched without tagging because the SQL text is constructed inside `@neondatabase/serverless`.
  */
 export function wrapNeonHttp<TClient extends NeonHttpClientLike>(sql: TClient): TClient {
   if (wrappedClients.has(sql)) {
@@ -64,6 +87,10 @@ export function wrapNeonHttp<TClient extends NeonHttpClientLike>(sql: TClient): 
     return rawQuery.call(sql, nextText);
   };
 
+  const rawTransaction = sql.transaction as AnyFunction | undefined;
+  const wrappedTransaction =
+    typeof rawTransaction === "function" ? wrapTransaction(sql, rawTransaction) : undefined;
+
   const proxy = new Proxy(sql, {
     apply(target, thisArg, args: unknown[]) {
       if (typeof args[0] === "string") {
@@ -74,6 +101,9 @@ export function wrapNeonHttp<TClient extends NeonHttpClientLike>(sql: TClient): 
     get(target, prop, receiver) {
       if (prop === "query") {
         return wrappedQuery;
+      }
+      if (prop === "transaction" && wrappedTransaction !== undefined) {
+        return wrappedTransaction;
       }
       return Reflect.get(target, prop, receiver);
     },

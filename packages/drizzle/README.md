@@ -114,7 +114,7 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 
 ### Neon HTTP (`@auditstream/drizzle/neon-http`)
 
-Wrap `neon()` with `wrapNeonHttp()`. It tags `sql.query()`, plain string calls, array-form HTTP transactions (`sql.transaction([...])`), and Drizzle `db.batch()`. Tagged templates and callback-form `sql.transaction((txn) => ...)` pass through untouched:
+Wrap `neon()` with `wrapNeonHttp()`. It tags `sql.query()`, plain string calls, the queries of `sql.transaction([sql.query(...)])` and `sql.transaction((txn) => [txn.query(...)])`, and Drizzle `db.batch()`. Tagged templates (`` sql`...` `` and `` txn`...` ``) pass through untouched:
 
 ```ts
 import { wrapNeonHttp } from "@auditstream/drizzle/neon-http";
