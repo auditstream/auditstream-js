@@ -142,6 +142,7 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 | Dependency | Supported versions |
 | --- | --- |
 | Node.js | `22.12` or newer (CI tests `22`, `24`, and `26`) |
+| Engine ([`auditstream` CLI](https://auditstream.dev/docs/getting-started/)) | `0.2.0` or newer within `0.2.x` (tested with `0.2.4`) |
 | PostgreSQL | `15` to `19` |
 | Drizzle | `0.45` (`^0.45.2`) and `1.x` (`>=1.0.0-rc.1 <2.0.0`) |
 | Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (`nodejs_als` flag or compatibility date `2026-08-04` or later; this adapter is not yet tested on Workers) |

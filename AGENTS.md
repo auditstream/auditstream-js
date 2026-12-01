@@ -42,6 +42,7 @@ examples/                   example apps (Next.js + Prisma, Hono + Drizzle)
 
 - Integration tests use `TEST_DATABASE_URL` when set, otherwise `@testcontainers/postgresql` (configurable with `TEST_PG_IMAGE`).
 - `createTestDatabase()` clones a fresh database per test from a template holding the prototype schema; `startPgBouncer()` adds PgBouncer 1.26+ in transaction mode.
+- The engine SQL of the tests and examples is written by `node scripts/engine-fixtures.mjs --write` with the CLI release that `engine.json` names. Never edit it by hand.
 - Every adapter runs at least 40 concurrent requests with distinct actors over a pool smaller than the request count and expects zero wrong actors.
 
 ## Adapter rules

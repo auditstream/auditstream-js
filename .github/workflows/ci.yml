@@ -94,6 +94,7 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm api:check
+      - run: pnpm check:engine
       - run: pnpm check:packages
       - run: pnpm check:readme
 
