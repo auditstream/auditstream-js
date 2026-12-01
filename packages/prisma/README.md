@@ -12,10 +12,11 @@ Prisma 7 SQL comments plugin and transaction-local `set_config` fallback for [Au
 ## Install
 
 ```sh
-pnpm add @auditstream/prisma @auditstream/node @prisma/client
+pnpm add @auditstream/prisma @auditstream/node @prisma/client@7
+pnpm add -D prisma@7
 ```
 
-Install the `prisma` CLI as a dev dependency if needed. The `prisma` CLI is never a peer dependency.
+Name the version of the `prisma` CLI: without it, npm installs the Prisma 8 pre-release, which has no `prisma generate` and no `prisma migrate deploy`. The CLI is never a peer dependency.
 
 > **Prerequisite:** Generate the capture migration with `auditstream init --migrations prisma` from the [`auditstream` CLI](https://auditstream.dev/docs/getting-started/), then apply it on a direct (non-pooled) PostgreSQL connection with `prisma migrate deploy`. `auditstream init` only writes migration files; run `auditstream verify` to confirm the audit schema and capture triggers are installed.
 
@@ -74,10 +75,10 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 
 | Dependency | Supported versions |
 | --- | --- |
-| Node.js | `22.12` or newer (CI tests `22`, `24`, and `26`) |
+| Node.js | `22.12` or newer (CI tests `22.12.0` and the newest `22`, `24`, and `26`) |
 | Engine ([`auditstream` CLI](https://auditstream.dev/docs/getting-started/)) | `0.2.0` or newer within `0.2.x` (tested with `0.2.4`) |
 | PostgreSQL | `15` to `19` |
-| Prisma | `@prisma/client` `7.1` or newer within `7.x` (tested on `7.10.1`) |
+| Prisma | `@prisma/client` `7.1` or newer within `7.x` (CI tests `7.1.0` and `7.10.1`) |
 | Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (`nodejs_als` flag or compatibility date `2026-08-04` or later; this adapter is not yet tested on Workers) |
 
 Prisma 6 is not supported. Prisma 8 support follows its stable release. The `prisma` CLI is never a peer dependency.

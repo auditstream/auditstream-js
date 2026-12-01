@@ -187,6 +187,68 @@ jobs:
       - name: Typecheck with the generated Prisma client in place
         run: pnpm --filter @auditstream/prisma typecheck
 
+  # The oldest versions that the packages claim to support.
+  floors:
+    name: oldest (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # testcontainers 12 needs Node.js 22.22.
+          - name: Node.js 22.12.0
+            node: "22.12.0"
+            versions: testcontainers=11.14.0 @testcontainers/postgresql=11.14.0
+            packages: node drizzle prisma
+          - name: Prisma 7.1.0
+            node: "26"
+            versions: >-
+              @prisma/client=7.1.0 @prisma/adapter-pg=7.1.0 @prisma/adapter-neon=7.1.0
+              @prisma/sqlcommenter=7.1.0 prisma=7.1.0
+            packages: prisma
+          - name: Drizzle 0.45.2 and 1.0.0-rc.1
+            node: "26"
+            versions: drizzle-orm=0.45.2 drizzle-orm-v1=npm:drizzle-orm@1.0.0-rc.1
+            packages: drizzle
+    env:
+      PACKAGES: ${{ matrix.packages }}
+      VERSIONS: ${{ matrix.versions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+      # The lockfile cannot cover these versions: the job has a read-only token and no cache, pnpm
+      # waits for minimumReleaseAge, and allowBuilds blocks install scripts.
+      - name: Use the oldest versions
+        run: |
+          # shellcheck disable=SC2086
+          node scripts/use-versions.mjs $VERSIONS
+          pnpm install --no-frozen-lockfile # NOSONAR
+      - run: pnpm build
+      - name: Typecheck
+        run: for package in $PACKAGES; do pnpm --filter "@auditstream/$package" typecheck; done
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run unit and integration tests
+        env:
+          TEST_PG_IMAGE: postgres:18-alpine
+        run: |
+          node --version
+          for package in $PACKAGES; do
+            pnpm --filter "@auditstream/$package" test
+            pnpm --filter "@auditstream/$package" test:integration
+          done
+
   smoke-runtimes:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -271,6 +333,7 @@ jobs:
       - checks
       - test
       - integration
+      - floors
       - smoke-runtimes
       - test-smoke
       - packed
