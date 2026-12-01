@@ -4,7 +4,8 @@
     "packages/drizzle/test/fixtures/engine/v045/migrations/0001_auditstream.sql": "dacea59bf9b020e13211c9c1497fef19377e3ebbba61372d518bb97cb5fbfdbc",
     "packages/drizzle/test/fixtures/engine/v1/migrations/20261124120000_auditstream/migration.sql": "dacea59bf9b020e13211c9c1497fef19377e3ebbba61372d518bb97cb5fbfdbc",
     "packages/prisma/test/fixtures/engine/prisma/migrations/20261124120000_auditstream/migration.sql": "8d4e9c48cf6823077c86c97f6dc30f48b88113972d350f5aaab34a3994d3b4d2",
-    "packages/node/test/integration/fixtures/engine.sql": "12bf9085648a37e44625e757dff67a4b3bba5bdb59f2d414c88461484d9f31bb",
+    "packages/node/test/integration/fixtures/engine.sql": "2bc92586c7f029cb2df6439da3a0f6fafacb45125de3a4fcc5ae377c29d12cff",
+    "packages/node/test/integration/fixtures/engine-edge.sql": "39663786d4dc9532fb9631ff6f725d78be692b212a69935cabbbe262848ca60d",
     "examples/hono-drizzle/drizzle/0001_auditstream.sql": "da09152cacf21ca9262bf53b4a0bc1024756052eaef8cbfc4333f995e822cab7",
     "examples/next-prisma/prisma/migrations/20261124120000_auditstream/migration.sql": "91428e6ee8a0d2d457c9f8d12f79b16d01c04c95f4f7cbac5580570098b01006"
   }

@@ -45,11 +45,6 @@ interface DecodeCase {
   };
 }
 
-interface PrecedenceCase {
-  name: string;
-  description: string;
-}
-
 function listFilesRecursive(dir: string, base: string = dir): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -72,9 +67,6 @@ function splitActorAndContext(raw: Record<string, unknown>): {
     ? { actor: actorRest as unknown as Actor }
     : { actor: actorRest as unknown as Actor, context: context as AuditContext };
 }
-
-const SKIPPED_PRECEDENCE_REASON =
-  "precedence across set_config, comment, and JWT is resolved inside PostgreSQL triggers; covered by engine integration suite";
 
 /** Spec version this package targets; `conformance.json` pins its release. */
 const SPEC_VERSION = "0.2.0";
@@ -124,7 +116,14 @@ describe(`Spec ${SPEC_VERSION} conformance fixtures`, () => {
             `SELECT 1 ${testCase.expected.comment}`,
           );
         } else {
-          expect(() => encodeScope(scope), testCase.name).toThrowError(AuditstreamError);
+          let code: string | undefined;
+          try {
+            encodeScope(scope);
+          } catch (error: unknown) {
+            expect(error, testCase.name).toBeInstanceOf(AuditstreamError);
+            code = (error as AuditstreamError).code.toLowerCase();
+          }
+          expect(code, testCase.name).toBe(testCase.expected.error);
         }
       }
     } finally {
@@ -150,24 +149,6 @@ describe(`Spec ${SPEC_VERSION} conformance fixtures`, () => {
       }
     } finally {
       globalThis.Buffer = originalBuffer;
-    }
-  });
-
-  it("records explicit named skips for transport/precedence.json (database-side responsibility)", () => {
-    const fixture = JSON.parse(
-      readFileSync(join(CONFORMANCE_DIR, "transport/precedence.json"), "utf8"),
-    ) as { spec: string; cases: PrecedenceCase[] };
-    expect(fixture.spec).toBe(FIXTURE_SPEC_FIELD);
-    expect(fixture.cases.length).toBeGreaterThan(0);
-
-    const skipped = new Map<string, string>();
-    for (const testCase of fixture.cases) {
-      skipped.set(testCase.name, SKIPPED_PRECEDENCE_REASON);
-    }
-
-    expect(skipped.size).toBe(fixture.cases.length);
-    for (const testCase of fixture.cases) {
-      expect(skipped.get(testCase.name)).toBe(SKIPPED_PRECEDENCE_REASON);
     }
   });
 });
