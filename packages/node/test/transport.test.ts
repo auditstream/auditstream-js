@@ -92,7 +92,9 @@ describe("@auditstream/node transport codec", () => {
         const decoded = decodeScope(sql);
         expect(decoded.actorSource).toBe("comment");
         expect(decoded.actor).toEqual(scope.actor);
-        expect(decoded.context).toEqual(scope.context ?? null);
+        // A context with no populated keys is omitted.
+        const populated = Object.keys(scope.context ?? {}).length > 0;
+        expect(decoded.context).toEqual(populated ? scope.context : null);
       }),
       { numRuns: 1000 },
     );

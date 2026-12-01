@@ -23,7 +23,7 @@ export const audit: AuditNamespace;
 
 // @public
 export interface AuditAsOptions {
-    readonly context?: AuditContext;
+    readonly context?: AuditContext | undefined;
 }
 
 // @public
@@ -234,6 +234,15 @@ export const PACKAGE_NAME: "@auditstream/node";
 
 // @public
 export function parseExportRecord(line: string): ExportRecord;
+
+// @public
+export function safeRequestId(value: string | null | undefined, options?: SafeRequestIdOptions): string | undefined;
+
+// @public
+export interface SafeRequestIdOptions {
+    readonly maxLength?: number | undefined;
+    readonly pattern?: RegExp | undefined;
+}
 
 // @public
 export function setConfigValue(scope: AuditScope): string;

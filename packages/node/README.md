@@ -134,6 +134,7 @@ export async function loadInvoiceActivity() {
 #### Express (`@auditstream/node/express`)
 
 ```ts
+import { safeRequestId } from "@auditstream/node";
 import { auditstream } from "@auditstream/node/express";
 import express, { type Request } from "express";
 
@@ -150,16 +151,14 @@ app.use(
       return user ? { type: "user", id: user.id, ...(user.tenantId ? { tenant: user.tenantId } : {}) } : undefined;
     },
     context: (req) => {
-      const requestId = req.header("x-request-id");
-      return requestId && /^[A-Za-z0-9._-]{1,64}$/.test(requestId)
-        ? { requestId }
-        : undefined;
+      const requestId = safeRequestId(req.header("x-request-id"));
+      return requestId ? { requestId } : undefined;
     },
   }),
 );
 ```
 
-Always validate and bound client-supplied headers such as `x-request-id` (and opt-in `userAgent`) before placing them in `context`, so oversized or malformed headers cannot exceed the 512-byte serialized actor+context payload limit (`PAYLOAD_TOO_LARGE`).
+`safeRequestId()` returns a client-supplied request ID when it has 1 to 64 characters from `A-Z a-z 0-9 . _ -`, and `undefined` otherwise; it never truncates. Change the limits with `safeRequestId(value, { maxLength: 128, pattern: /[A-Za-z0-9:-]+/ })`. Bound any other client-supplied value (such as an opt-in `userAgent`) before placing it in `context`: an oversized or malformed value makes `audit.as()` fail with `PAYLOAD_TOO_LARGE` (512 bytes for actor and context together) or `INVALID_CONTEXT`.
 
 Resolvers also receive `res`. If your auth middleware stores the identity in `res.locals`, pass a second type parameter: `auditstream<Request, AuthLocals>({ actor: (_req, res) => ... })`.
 
