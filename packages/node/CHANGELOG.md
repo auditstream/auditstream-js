@@ -1,5 +1,14 @@
 # @auditstream/node
 
+## 0.7.1
+
+### Patch Changes
+
+- 5401f3a: Documentation: CI writes to PostgreSQL through the adapters on Bun and Deno, and the runtime rows say what it tests.
+- 753bd3c: Documentation: the support table names the framework versions, and CI tests the oldest of each (Express `4.21.0` and `5.0.0`, Hono `4.0.0`, Next.js `16.0.0`).
+- b2ad7a4: Documentation: the statements about AWS RDS Proxy and Prisma Accelerate say that they are not tested and link to their source.
+- 207ce96: The conformance tests pin `spec-v0.2.1`, whose test cases are the same as in 0.2.0. No behavior changes.
+
 ## 0.7.0
 
 ### Patch Changes
