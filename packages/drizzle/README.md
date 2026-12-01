@@ -31,7 +31,7 @@ pnpm add @neondatabase/serverless
 
 ### Drizzle 1.x `.comment()` helper (`@auditstream/drizzle`)
 
-Use `auditComment()` with Drizzle 1.x query builders and relational queries when you do not need a driver wrapper (if using standalone `postgres.js` without `wrapPostgresJs()`, configure `postgres(url, { prepare: false })` so per-actor comments do not accumulate server-side prepared statements):
+Use `auditComment()` with Drizzle 1.x query builders when you do not need a driver wrapper. With standalone `postgres.js` without `wrapPostgresJs()`, configure `postgres(url, { prepare: false })` so per-actor comments do not accumulate server-side prepared statements. Relational queries accept it too (`{ comment: auditComment() }`), but they read, and the triggers record writes: the tag matters there only if the query calls a function that writes.
 
 ```ts
 import { auditComment } from "@auditstream/drizzle";
