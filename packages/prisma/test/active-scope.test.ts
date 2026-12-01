@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { type Actor, audit, decodeScope } from "@auditstream/node";
 import { describe, expect, it } from "vitest";
 import { auditstream } from "../src/index.js";
+import { dispatched } from "./dispatch.js";
 
 interface ActiveScopeCase {
   readonly name: string;
@@ -22,8 +23,8 @@ const { cases } = JSON.parse(
 ) as { readonly cases: readonly ActiveScopeCase[] };
 
 /** Appends the plugin's pairs as Prisma does: one final comment, none without pairs. */
-function appendComment(sql: string): string {
-  const pairs = Object.entries(auditstream()()).map(
+async function appendComment(sql: string): Promise<string> {
+  const pairs = Object.entries(await dispatched(auditstream())).map(
     ([key, value]) => `${encodeURIComponent(key)}='${encodeURIComponent(String(value))}'`,
   );
   return pairs.length === 0 ? sql : `${sql} /*${pairs.join(",")}*/`;
@@ -35,7 +36,7 @@ describe("transport/active-scope.json", () => {
   it.each(cases)("comments plugin: $name", async ({ input, expected }) => {
     const sent =
       input.active_actor === null
-        ? appendComment(input.sql)
+        ? await appendComment(input.sql)
         : await audit.as(input.active_actor, () => appendComment(input.sql));
 
     const decoded = decodeScope(sent);

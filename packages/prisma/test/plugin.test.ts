@@ -1,7 +1,8 @@
 import { audit, encodeScope } from "@auditstream/node";
 import type { SqlCommenterPlugin as PrismaSqlCommenterPlugin } from "@prisma/sqlcommenter";
 import { describe, expect, it } from "vitest";
-import { auditstream, PACKAGE_NAME } from "../src/index.js";
+import { auditstream, PACKAGE_NAME, wrapPrisma } from "../src/index.js";
+import { dispatched } from "./dispatch.js";
 
 describe("@auditstream/prisma comments plugin", () => {
   it("exports the package name", () => {
@@ -30,7 +31,7 @@ describe("@auditstream/prisma comments plugin", () => {
     };
     const context = { requestId: "req_1", source: "api" };
 
-    const tags = await audit.as(actor, () => plugin(), { context });
+    const tags = await audit.as(actor, () => dispatched(plugin), { context });
     expect(tags).toEqual({
       auditstream: encodeScope({ actor, context }),
     });
@@ -42,16 +43,38 @@ describe("@auditstream/prisma comments plugin", () => {
     const [a, b] = await Promise.all([
       audit.as({ type: "user", id: "alice" }, async () => {
         await Promise.resolve();
-        return plugin();
+        return await dispatched(plugin);
       }),
       audit.as({ type: "user", id: "bob" }, async () => {
         await Promise.resolve();
-        return plugin();
+        return await dispatched(plugin);
       }),
     ]);
 
     expect(a).toEqual({ auditstream: encodeScope({ actor: { type: "user", id: "alice" } }) });
     expect(b).toEqual({ auditstream: encodeScope({ actor: { type: "user", id: "bob" } }) });
     expect(plugin()).toEqual({});
+  });
+
+  it("throws inside a scope when the client is not wrapped", async () => {
+    const plugin = auditstream();
+    await expect(audit.as({ type: "user", id: "alice" }, () => plugin())).rejects.toThrow(
+      "wrapPrisma()",
+    );
+  });
+});
+
+describe("wrapPrisma()", () => {
+  it("rejects what is not a Prisma client with a known request handler", () => {
+    for (const value of [
+      {},
+      { _requestHandler: undefined },
+      { _requestHandler: {} },
+      { _requestHandler: { dataloader: {} } },
+      { _requestHandler: { dataloader: { request() {}, options: {} } } },
+      { _requestHandler: { dataloader: { request() {}, options: { singleLoader() {} } } } },
+    ]) {
+      expect(() => wrapPrisma(value)).toThrow(TypeError);
+    }
   });
 });

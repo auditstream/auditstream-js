@@ -4,7 +4,7 @@ import { PrismaNeon, PrismaNeonHttp } from "@prisma/adapter-neon";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { auditstream, type SqlCommenterPlugin } from "../../src/index.js";
+import { auditstream, type SqlCommenterPlugin, wrapPrisma } from "../../src/index.js";
 
 interface InvoiceDelegate {
   create(args: {
@@ -359,10 +359,12 @@ describe("@auditstream/prisma + PrismaPg integration", () => {
     const pool = new pg.Pool({ connectionString: db.appUrl, max: 5 });
     const observedQueries = spyOnPoolQueries(pool);
     const adapter = new PrismaPg(pool);
-    const prisma = new PrismaClient({
-      adapter,
-      comments: [auditstream()],
-    });
+    const prisma = wrapPrisma(
+      new PrismaClient({
+        adapter,
+        comments: [auditstream()],
+      }),
+    );
 
     try {
       await runKitScenarios(prisma, adminClient, { supportsInteractiveTx: true });
@@ -399,10 +401,12 @@ describe("@auditstream/prisma + PrismaPg integration", () => {
       service: "billing",
     });
 
-    const prisma = new PrismaClient({
-      adapter,
-      comments: [traceContextPlugin, queryTagsPlugin, auditstream()],
-    });
+    const prisma = wrapPrisma(
+      new PrismaClient({
+        adapter,
+        comments: [traceContextPlugin, queryTagsPlugin, auditstream()],
+      }),
+    );
 
     try {
       const actor = user("u_coexist");
@@ -464,10 +468,12 @@ describe.skipIf(!neonTestUrl)("@auditstream/prisma + Neon adapters (NEON_TEST_UR
 
   it("runs all kit scenarios on PrismaNeon (WebSocket)", async () => {
     const adapter = new PrismaNeon({ connectionString: neonTestUrl });
-    const prisma = new PrismaClient({
-      adapter,
-      comments: [auditstream()],
-    });
+    const prisma = wrapPrisma(
+      new PrismaClient({
+        adapter,
+        comments: [auditstream()],
+      }),
+    );
 
     try {
       await runKitScenarios(prisma, adminClient, { supportsInteractiveTx: true });
@@ -478,10 +484,12 @@ describe.skipIf(!neonTestUrl)("@auditstream/prisma + Neon adapters (NEON_TEST_UR
 
   it("runs stateless kit scenarios on PrismaNeonHttp (HTTP)", async () => {
     const adapter = new PrismaNeonHttp(neonTestUrl as string, {});
-    const prisma = new PrismaClient({
-      adapter,
-      comments: [auditstream()],
-    });
+    const prisma = wrapPrisma(
+      new PrismaClient({
+        adapter,
+        comments: [auditstream()],
+      }),
+    );
 
     try {
       await runKitScenarios(prisma, adminClient, { supportsInteractiveTx: false });

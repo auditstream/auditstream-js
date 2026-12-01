@@ -37,6 +37,9 @@ export type SqlCommenterTags = {
     readonly [key: string]: string | undefined;
 };
 
+// @public
+export function wrapPrisma<TClient extends object>(prisma: TClient): TClient;
+
 // (No @packageDocumentation comment for this package)
 
 ```

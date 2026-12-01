@@ -1,4 +1,4 @@
-import { auditstream } from "@auditstream/prisma";
+import { auditstream, wrapPrisma } from "@auditstream/prisma";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { PrismaClient } from "../../generated/prisma/client";
@@ -30,10 +30,12 @@ export function getPrisma(): PrismaClient {
 
   const pool = new pg.Pool({ connectionString, max: 5 });
   const adapter = new PrismaPg(pool);
-  const prisma = new PrismaClient({
-    adapter,
-    comments: [auditstream()],
-  });
+  const prisma = wrapPrisma(
+    new PrismaClient({
+      adapter,
+      comments: [auditstream()],
+    }),
+  );
 
   globalForPrisma.__auditstreamExamplePool = pool;
   globalForPrisma.__auditstreamExamplePrisma = prisma;
