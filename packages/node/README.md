@@ -87,6 +87,57 @@ await audit.as({ type: "user", id: "usr_42" }, async () => {
 - `@auditstream/node/postgres-js` — `wrapPostgresJs()` for `postgres.js`; tags `sql.unsafe()` across `sql.begin()`, nested `savepoint()`, and `sql.reserve()`, forcing `prepare: false` on tagged queries. Tagged-template calls (`` sql`...` ``) pass through untouched, so they record `actor = NULL`, or the actor of a tag already in their text; use `sql.unsafe()` or a query builder that compiles to `unsafe()`.
 - `@auditstream/node/neon-http` — `wrapNeonHttp()` for `@neondatabase/serverless` `neon()`; tags `sql.query()` and the queries of `sql.transaction([sql.query(...)])` and `sql.transaction((txn) => [txn.query(...)])`. Tagged-template calls (`` sql`...` `` and `` txn`...` ``) pass through untouched, so they record `actor = NULL`, or the actor of a tag already in their text; use `query()`.
 
+#### Kysely, TypeORM and Knex
+
+Give them a wrapped `pg.Pool`. Their transactions, and writes that wait for a connection, keep the actor of the code that started them.
+
+Kysely:
+
+```ts
+import { wrapPgPool } from "@auditstream/node/pg";
+import { Kysely, PostgresDialect } from "kysely";
+import pg from "pg";
+
+interface Database {
+  invoice: { id: number; status: string | null };
+}
+
+const pool = wrapPgPool(new pg.Pool({ connectionString: "postgres://localhost/app" }));
+export const db = new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+```
+
+TypeORM creates its pool, so pass it a `pg` module whose `Pool` wraps itself:
+
+```ts
+import { wrapPgPool } from "@auditstream/node/pg";
+import pg from "pg";
+import { DataSource } from "typeorm";
+
+class AuditedPool extends pg.Pool {
+  constructor(config?: pg.PoolConfig) {
+    super(config);
+    wrapPgPool(this);
+  }
+}
+
+export const dataSource = new DataSource({
+  type: "postgres",
+  url: "postgres://localhost/app",
+  driver: { ...pg, Pool: AuditedPool },
+});
+```
+
+Knex `3.3.0` or newer takes a pool in `connectionPool`. Older versions create each connection themselves and cannot use a wrapped pool, so they record `actor = NULL`:
+
+```ts
+import { wrapPgPool } from "@auditstream/node/pg";
+import knex from "knex";
+import pg from "pg";
+
+const pool = wrapPgPool(new pg.Pool({ connectionString: "postgres://localhost/app" }));
+export const db = knex({ client: "pg", connectionPool: pool });
+```
+
 #### Actor precedence: the active scope wins
 
 - **Inside an `audit.as()` scope**, for every statement that the wrappers tag, exactly one valid `auditstream` key, for the active scope, ends the statement. The wrappers replace a tag written for another actor (for example by a Drizzle 1.x query prepared once with `.comment(auditComment())` and reused, or by a Drizzle query built before entering a nested `audit.as()`) and keep other sqlcommenter keys such as `traceparent`. A statement already tagged for the active scope, in a comment that follows whitespace, is sent unchanged.
@@ -244,6 +295,7 @@ export const GET = withAppAudit(async () => new Response("public"), { required: 
 | PostgreSQL | `15` to `19` |
 | Prisma | `@prisma/client` `7.1` or newer within `7.x` (via `@auditstream/prisma`) |
 | Drizzle | `0.45` and `1.x` (via `@auditstream/drizzle`) |
+| Kysely, TypeORM, Knex | With a wrapped `pg.Pool`; CI tests Kysely `0.28.20` and `0.29.9`, TypeORM `0.3.31` and `1.1.3`, and Knex `3.3.0` (the oldest that works) |
 | Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (tested in CI with workerd except `/express`; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |
 
 `@auditstream/node` is ESM-only and uses `AsyncLocalStorage.run()` exclusively so all adapters share one scope.

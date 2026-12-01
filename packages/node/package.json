@@ -97,9 +97,14 @@
     "express-v4": "catalog:",
     "fast-check": "catalog:",
     "hono": "catalog:",
+    "knex": "catalog:",
+    "kysely": "catalog:",
+    "kysely-v028": "catalog:",
     "next": "catalog:",
     "pg": "catalog:",
     "tsdown": "catalog:",
+    "typeorm": "catalog:",
+    "typeorm-v03": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

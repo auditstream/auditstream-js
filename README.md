@@ -85,6 +85,7 @@ Runnable end-to-end apps with real engine-generated migrations and live PostgreS
 | PostgreSQL | `15` to `19` (only supported engine; MySQL is under evaluation) |
 | Prisma | `@prisma/client` `7.1` or newer within `7.x` (CI tests `7.1.0` and `7.10.1`; Prisma 6 is unsupported; Prisma 8 follows its stable release; the `prisma` CLI is never a peer dependency) |
 | Drizzle | `0.45` from `0.45.2` and `1.x` from `1.0.0-rc.1` (CI tests `0.45.2`, `0.45.4`, `1.0.0-rc.1` and `1.0.0-rc.6`) |
+| Kysely, TypeORM, Knex | With a wrapped `pg.Pool` (`@auditstream/node/pg`); CI tests Kysely `0.28.20` and `0.29.9`, TypeORM `0.3.31` and `1.1.3`, and Knex `3.3.0` (the oldest that works) |
 | Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (`@auditstream/node` tested in CI with workerd except `/express`; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |
 
 ## Specification conformance
