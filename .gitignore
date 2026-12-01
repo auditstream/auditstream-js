@@ -162,3 +162,6 @@ vite.config.ts.timestamp-*
 # Generated Prisma test client
 packages/prisma/test/integration/generated/
 
+
+# Prisma client of the Cloudflare Workers smoke test
+packages/prisma/smoke/workers/generated/
