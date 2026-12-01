@@ -1,5 +1,22 @@
 # @auditstream/prisma
 
+## 0.7.0
+
+### Minor Changes
+
+- 9d45fe3: **Security, BREAKING:** wrap the Prisma client with `wrapPrisma()`. Prisma sends the queries of concurrent transactions that arrive in the same tick in the async context of the first one, so the `auditstream()` plugin could record a change made in `$transaction(fn)` or `$transaction([...])` with the actor of a concurrent request. Writes outside a transaction and `auditTransaction()` were not affected.
+  
+  ```ts
+  const prisma = wrapPrisma(new PrismaClient({ adapter, comments: [auditstream()] }));
+  ```
+  
+  Inside an `audit.as()` scope the plugin now throws if the client is not wrapped.
+
+### Patch Changes
+
+- b9b496b: Documentation: the README installs `prisma@7`. Without a version, npm installs a pre-release of the Prisma 8 CLI, which has no `prisma generate` and no `prisma migrate deploy`.
+- b9b496b: Documentation: the support tables name the required engine (`0.2.0` or newer within `0.2.x`) and the versions that CI tests, oldest and newest.
+
 ## 0.6.0
 
 No changes in this release.

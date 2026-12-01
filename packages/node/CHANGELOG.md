@@ -1,5 +1,12 @@
 # @auditstream/node
 
+## 0.7.0
+
+### Patch Changes
+
+- b9b496b: Documentation: setup for Kysely, TypeORM and Knex (`3.3.0` or newer) on a wrapped `pg.Pool`, now tested in CI.
+- b9b496b: Documentation: the support tables name the required engine (`0.2.0` or newer within `0.2.x`) and the versions that CI tests, oldest and newest.
+
 ## 0.6.0
 
 ### Minor Changes
