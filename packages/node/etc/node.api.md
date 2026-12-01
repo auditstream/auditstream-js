@@ -7,8 +7,8 @@
 // @public
 export interface Actor {
     readonly id: string;
-    readonly onBehalfOf?: NestedActor;
-    readonly tenant?: string;
+    readonly onBehalfOf?: NestedActor | undefined;
+    readonly tenant?: string | undefined;
     readonly type: ActorType;
 }
 
@@ -28,10 +28,10 @@ export interface AuditAsOptions {
 
 // @public
 export interface AuditContext {
-    readonly ip?: string;
-    readonly requestId?: string;
-    readonly source?: string;
-    readonly userAgent?: string;
+    readonly ip?: string | undefined;
+    readonly requestId?: string | undefined;
+    readonly source?: string | undefined;
+    readonly userAgent?: string | undefined;
 }
 
 // @public
@@ -112,7 +112,7 @@ export type AuditQueryValues = (string | number)[];
 // @public
 export interface AuditScope {
     readonly actor: Actor;
-    readonly context?: AuditContext;
+    readonly context?: AuditContext | undefined;
 }
 
 // @public
@@ -225,7 +225,7 @@ export const MAX_QUERY_OPS: 20;
 export interface NestedActor {
     readonly id: string;
     readonly onBehalfOf?: never;
-    readonly tenant?: string;
+    readonly tenant?: string | undefined;
     readonly type: ActorType;
 }
 

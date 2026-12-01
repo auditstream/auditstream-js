@@ -41,7 +41,7 @@ export async function runBillingJob(): Promise<string | undefined> {
 }
 ```
 
-Actor and context strings must contain valid Unicode and be free of NUL characters. If a field violates this rule, `audit.as()` raises `INVALID_ACTOR` or `INVALID_CONTEXT` before entering the callback.
+Actor and context strings must contain valid Unicode and be free of NUL characters. If a field violates this rule, `audit.as()` raises `INVALID_ACTOR` or `INVALID_CONTEXT` before entering the callback. An optional field set to `undefined` is the same as an omitted one; an empty string is invalid.
 
 ### Application events (`audit.log`)
 
@@ -148,12 +148,9 @@ app.use(
   auditstream<AuthedRequest>({
     actor: (req) => {
       const user = req.user;
-      return user ? { type: "user", id: user.id, ...(user.tenantId ? { tenant: user.tenantId } : {}) } : undefined;
+      return user ? { type: "user", id: user.id, tenant: user.tenantId } : undefined;
     },
-    context: (req) => {
-      const requestId = safeRequestId(req.header("x-request-id"));
-      return requestId ? { requestId } : undefined;
-    },
+    context: (req) => ({ requestId: safeRequestId(req.header("x-request-id")) }),
   }),
 );
 ```
@@ -178,7 +175,7 @@ app.use(
   auditstream({
     actor: async (c) => {
       const s = await verifySession(c.req.header("authorization"));
-      return s ? { type: "user", id: s.id, ...(s.tenantId ? { tenant: s.tenantId } : {}) } : undefined;
+      return s ? { type: "user", id: s.id, tenant: s.tenantId } : undefined;
     },
   }),
 );
@@ -217,7 +214,7 @@ export const withAppAudit = createWithAudit({
   required: true,
   actor: async (req) => {
     const s = await getVerifiedSession(req);
-    return s ? { type: "user", id: s.userId, ...(s.tenantId ? { tenant: s.tenantId } : {}) } : undefined;
+    return s ? { type: "user", id: s.userId, tenant: s.tenantId } : undefined;
   },
 });
 export const auditAppAction = createAuditAction({

@@ -27,13 +27,16 @@ export interface NestedActor {
   /** Non-empty opaque identifier for the nested actor. */
   readonly id: string;
   /** Optional non-empty opaque tenant or organization identifier. */
-  readonly tenant?: string;
+  readonly tenant?: string | undefined;
   /** Disallowed: `onBehalfOf` nesting is strictly limited to one level. */
   readonly onBehalfOf?: never;
 }
 
 /**
  * Actor payload defined by Auditstream Specification 0.2.0.
+ *
+ * In actors and contexts that you pass, an optional field set to `undefined` is the same as an
+ * omitted one. An empty string is not: it raises `INVALID_ACTOR` or `INVALID_CONTEXT`.
  */
 export interface Actor {
   /** Actor category (`user`, `api_key`, `ai_agent`, `service`, or `system`). */
@@ -41,9 +44,9 @@ export interface Actor {
   /** Non-empty opaque identifier for the actor. */
   readonly id: string;
   /** Optional nested actor on whose behalf this actor acted (max depth 1). */
-  readonly onBehalfOf?: NestedActor;
+  readonly onBehalfOf?: NestedActor | undefined;
   /** Optional non-empty opaque tenant or organization identifier. */
-  readonly tenant?: string;
+  readonly tenant?: string | undefined;
 }
 
 /**
@@ -53,13 +56,13 @@ export interface Actor {
  */
 export interface AuditContext {
   /** Optional non-empty correlation identifier for the request or job. */
-  readonly requestId?: string;
+  readonly requestId?: string | undefined;
   /** Optional non-empty entry surface label (for example `web`, `api`, `cli`, `worker`). */
-  readonly source?: string;
+  readonly source?: string | undefined;
   /** Optional opt-in client IP address. */
-  readonly ip?: string;
+  readonly ip?: string | undefined;
   /** Optional opt-in client user-agent string. */
-  readonly userAgent?: string;
+  readonly userAgent?: string | undefined;
 }
 
 /**
@@ -69,7 +72,7 @@ export interface AuditScope {
   /** Validated actor for the current scope. */
   readonly actor: Actor;
   /** Optional validated context for the current scope. */
-  readonly context?: AuditContext;
+  readonly context?: AuditContext | undefined;
 }
 
 /**
