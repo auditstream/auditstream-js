@@ -1,4 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "test"]
+  "include": ["src", "test"],
+  // The Prisma client that the integration suite generates does not follow the rules of the workspace.
+  "exclude": ["test/integration/generated"]
 }
