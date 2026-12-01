@@ -1,5 +1,18 @@
 # @auditstream/node
 
+## 0.6.0
+
+### Minor Changes
+
+- ccb0969: Added `createWithAudit(options)` and `createAuditAction(options)` to `@auditstream/node/next`, which return `withAudit()` and `auditAction()` with the options already set. A second argument of the wrapper replaces single options for one handler or action.
+- cc3f136: `required: true` in the Express and Hono middleware, `withAudit()` and `auditAction()` denies a request whose `actor` resolves to `undefined`: the route or action does not run, and the error is an `AuditstreamError` with the code `INVALID_ACTOR`. The default stays `false`, so such a request runs with no actor as before.
+- 6caa793: Added `safeRequestId(value, options?)`, which returns a client-supplied request ID when it is safe to use as `context.requestId` and `undefined` otherwise, without truncating. `AuditAsOptions.context` accepts an explicit `undefined`.
+  
+  A context with no populated keys (`{}` or `{ requestId: undefined }`) is now omitted: `audit.current()` has no `context`, and the event records `context = NULL` instead of `{}`.
+- edba261: **BREAKING (types only):** the optional fields of `Actor`, `NestedActor` (`tenant`), `AuditContext` and `AuditScope` accept an explicit `undefined`, so `{ type: "user", id, tenant: user.tenantId }` and `{ requestId: safeRequestId(header) }` compile under `exactOptionalPropertyTypes`. `NestedActor.onBehalfOf` stays `never`.
+  
+  At run time nothing changes: a field set to `undefined` is the same as an omitted one. Projects with `exactOptionalPropertyTypes` that copy one of these fields, for example from `audit.current()` or `HistoryEntry`, to a property declared `name?: string` no longer compile. Declare the property as `name?: string | undefined`. Other projects compile as before.
+
 ## 0.5.0
 
 ### Minor Changes
