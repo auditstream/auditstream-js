@@ -127,7 +127,7 @@ export async function loadInvoiceActivity() {
 
 ### Framework integrations
 
-**Protected routes:** set `required: true` in Express, Hono, `withAudit()` or `auditAction()` to deny a request whose `actor` resolves to `undefined`, for example because the middleware is mounted before authentication. The route does not run; your error handler receives an `AuditstreamError` with the code `INVALID_ACTOR`, which you map to `401`. Without it, such a request runs with no actor and its writes are recorded with `actor = NULL`.
+**Protected routes:** set `required: true` in Express, Hono, `withAudit()`, `auditAction()` or their factories to deny a request whose `actor` resolves to `undefined`, for example because the middleware is mounted before authentication. The route does not run; your error handler receives an `AuditstreamError` with the code `INVALID_ACTOR`, which you map to `401`. Without it, such a request runs with no actor and its writes are recorded with `actor = NULL`.
 
 > **Security:** Always resolve `actor.id` and `actor.tenant` from a verified session, signed cookie, or validated JWT — never directly from unverified client headers. If a reverse proxy or Next.js `proxy` forwards identity in a header, it must strip or overwrite that header on every incoming request.
 
@@ -209,24 +209,35 @@ app.use(
 #### Next.js Route Handlers and Server Actions (`@auditstream/node/next`)
 
 ```ts
-import { auditAction, withAudit } from "@auditstream/node/next";
+import { createAuditAction, createWithAudit } from "@auditstream/node/next";
 
 declare function getVerifiedSession(req?: Request): Promise<{ userId: string; tenantId?: string } | null>;
 
-export const POST = withAudit(async (_req: Request) => new Response("ok"), {
+// Configure the actor once, for example in lib/audit.ts.
+export const withAppAudit = createWithAudit({
+  required: true,
   actor: async (req) => {
     const s = await getVerifiedSession(req);
     return s ? { type: "user", id: s.userId, ...(s.tenantId ? { tenant: s.tenantId } : {}) } : undefined;
   },
 });
-
-export const approveInvoice = auditAction(async (invoiceId: number) => invoiceId, {
+export const auditAppAction = createAuditAction({
+  required: true,
   actor: async () => {
     const s = await getVerifiedSession();
     return s ? { type: "user", id: s.userId } : undefined;
   },
 });
+
+// Wrap each Route Handler and Server Action.
+export const POST = withAppAudit(async (_req: Request) => new Response("ok"));
+export const approveInvoice = auditAppAction(async (invoiceId: number) => invoiceId);
+
+// A second argument replaces single options for one handler or action.
+export const GET = withAppAudit(async () => new Response("public"), { required: false });
 ```
+
+`withAudit(handler, options)` and `auditAction(action, options)` take all the options on each call. The wrappers infer the request, the route context, the arguments and the result. Use `createWithAudit<NextRequest>({ ... })` when the resolvers read `NextRequest` properties. The arguments of a Server Action come from the client, so never resolve the actor from them.
 
 ## Supported versions
 

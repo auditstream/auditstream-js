@@ -2,9 +2,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NextRequest, NextResponse } from "next/server.js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { type Actor, type AuditScope, AuditstreamError, audit } from "../src/index.js";
-import { auditAction, withAudit } from "../src/next.js";
+import {
+  type AuditedActionWrapper,
+  type AuditedRouteWrapper,
+  auditAction,
+  createAuditAction,
+  createWithAudit,
+  type NextAuditOptions,
+  withAudit,
+} from "../src/next.js";
 
 class Semaphore {
   private available: number;
@@ -318,5 +326,147 @@ describe("@auditstream/node/next", () => {
         ),
       ).toBe("no scope");
     }
+  });
+});
+
+describe("createWithAudit() and createAuditAction()", () => {
+  const byHeader = (req: Request): Actor | undefined => {
+    const id = req.headers.get("x-id");
+    return id === null ? undefined : { type: "user", id };
+  };
+  const anonymous = new Request("https://example.test/");
+  const signedIn = new Request("https://example.test/", { headers: { "x-id": "usr_1" } });
+  const scope = (): AuditScope | undefined => audit.current();
+
+  it("runs every wrapped handler and action with the options of the factory", async () => {
+    const withAppAudit = createWithAudit({
+      actor: byHeader,
+      context: (req) => ({ source: new URL(req.url).pathname }),
+    });
+    const auditAppAction = createAuditAction({
+      actor: async () => ({ type: "user", id: "usr_2" }),
+      context: () => ({ source: "action" }),
+    });
+    const expected = { actor: { type: "user", id: "usr_1" }, context: { source: "/" } };
+    const first = withAppAudit(() => scope());
+    const second = withAppAudit(async (_req: Request, extra: { readonly n: number }) => [
+      extra.n,
+      scope(),
+    ]);
+    expect(await first(signedIn)).toEqual(expected);
+    expect(await second(signedIn, { n: 7 })).toEqual([7, expected]);
+    expect(await first(anonymous)).toBeUndefined();
+
+    const add = auditAppAction((a: number, b: number) => [a + b, scope()] as const);
+    const none = auditAppAction(async () => scope());
+    const action = { actor: { type: "user", id: "usr_2" }, context: { source: "action" } };
+    expect(await add(2, 3)).toEqual([5, action]);
+    expect(await none()).toEqual(action);
+  });
+
+  it("denies with required and lets one handler or action override single options", async () => {
+    const ran = vi.fn();
+    const who = (): AuditScope | undefined => {
+      ran();
+      return scope();
+    };
+    const withAppAudit = createWithAudit({
+      required: true,
+      actor: byHeader,
+      context: () => ({ source: "app" }),
+    });
+    const actor = vi.fn((): Actor | undefined => undefined);
+    const auditAppAction = createAuditAction({
+      required: true,
+      actor,
+      context: () => ({ source: "app" }),
+    });
+
+    // Omitted and undefined overrides keep the options of the factory.
+    const keep = [undefined, {}, { required: undefined }, { actor: undefined, context: undefined }];
+    for (const overrides of keep as (Partial<NextAuditOptions> | undefined)[]) {
+      await expect(withAppAudit(who, overrides)(anonymous)).rejects.toMatchObject({
+        code: "INVALID_ACTOR",
+      });
+      await expect(auditAppAction(who, overrides as object | undefined)()).rejects.toMatchObject({
+        code: "INVALID_ACTOR",
+      });
+      expect(ran).not.toHaveBeenCalled();
+      expect(await withAppAudit(who, overrides)(signedIn)).toEqual({
+        actor: { type: "user", id: "usr_1" },
+        context: { source: "app" },
+      });
+      ran.mockClear();
+    }
+    expect(actor).toHaveBeenCalledTimes(keep.length);
+
+    expect(await withAppAudit(who, { required: false })(anonymous)).toBeUndefined();
+    expect(await auditAppAction(who, { required: false })()).toBeUndefined();
+    expect(await withAppAudit(who, { context: () => ({ source: "route" }) })(signedIn)).toEqual({
+      actor: { type: "user", id: "usr_1" },
+      context: { source: "route" },
+    });
+    expect(
+      await auditAppAction((_id: string) => who(), {
+        actor: (id) => ({ type: "service", id }),
+        context: (id) => ({ source: `action-${id}` }),
+      })("svc_1"),
+    ).toEqual({ actor: { type: "service", id: "svc_1" }, context: { source: "action-svc_1" } });
+
+    // An override does not change the next handler.
+    await expect(withAppAudit(who)(anonymous)).rejects.toBeInstanceOf(AuditstreamError);
+    await expect(auditAppAction(who)()).rejects.toBeInstanceOf(AuditstreamError);
+  });
+
+  it("keeps the inferred types of each handler and action", () => {
+    type RouteContext = { readonly params: Promise<{ id: string }> };
+    const withAppAudit = createWithAudit({ actor: byHeader });
+    expectTypeOf(withAppAudit).toEqualTypeOf<AuditedRouteWrapper>();
+
+    expectTypeOf(withAppAudit(() => new Response())).toEqualTypeOf<
+      (request: Request) => Promise<Response>
+    >();
+    expectTypeOf(withAppAudit((req) => req.url)).toEqualTypeOf<
+      (request: Request) => Promise<string>
+    >();
+    expectTypeOf(
+      withAppAudit(
+        async (req: NextRequest, ctx: RouteContext): Promise<NextResponse<{ path: string }>> => {
+          throw new Error(req.nextUrl.pathname + (await ctx.params).id);
+        },
+      ),
+    ).toEqualTypeOf<
+      (request: NextRequest, ctx: RouteContext) => Promise<NextResponse<{ path: string }>>
+    >();
+    expectTypeOf(
+      withAppAudit((req: NextRequest) => req.nextUrl.pathname, {
+        context: (req) => ({ source: req.nextUrl.pathname }),
+      }),
+    ).toEqualTypeOf<(request: NextRequest) => Promise<string>>();
+
+    const withNextAudit = createWithAudit<NextRequest>({
+      actor: (req) => ({ type: "user", id: req.nextUrl.pathname }),
+    });
+    expectTypeOf(withNextAudit(() => new Response())).toEqualTypeOf<
+      (request: NextRequest) => Promise<Response>
+    >();
+    expectTypeOf(withNextAudit((req) => req.nextUrl.pathname)).toEqualTypeOf<
+      (request: NextRequest) => Promise<string>
+    >();
+    // @ts-expect-error A plain Request has no nextUrl, which the resolver of the factory reads.
+    void (() => withNextAudit(() => new Response())(anonymous));
+
+    const auditAppAction = createAuditAction({ actor: () => ({ type: "user", id: "usr_1" }) });
+    expectTypeOf(auditAppAction).toEqualTypeOf<AuditedActionWrapper>();
+    expectTypeOf(auditAppAction(async (id: number, note?: string) => ({ id, note }))).toEqualTypeOf<
+      (id: number, note?: string) => Promise<{ id: number; note: string | undefined }>
+    >();
+    expectTypeOf(auditAppAction((form: FormData) => form.has("id"))).toEqualTypeOf<
+      (form: FormData) => Promise<boolean>
+    >();
+    expectTypeOf(auditAppAction(() => undefined)).toEqualTypeOf<() => Promise<undefined>>();
+    const byText = (id: string): Actor => ({ type: "user", id });
+    // @ts-expect-error An override is checked against the arguments of its action.
+    void (() => auditAppAction((_id: number) => 1, { actor: byText }));
   });
 });
