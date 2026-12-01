@@ -1,0 +1,16 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "./generated"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Invoice {
+  id     Int     @id
+  status String?
+
+  @@map("invoice")
+}

@@ -145,7 +145,7 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 | Engine ([`auditstream` CLI](https://auditstream.dev/docs/getting-started/)) | `0.2.0` or newer within `0.2.x` (tested with `0.2.4`) |
 | PostgreSQL | `15` to `19` |
 | Drizzle | `0.45` (`^0.45.2`) and `1.x` (`>=1.0.0-rc.1 <2.0.0`); CI tests `0.45.2`, `0.45.4`, `1.0.0-rc.1` and `1.0.0-rc.6` |
-| Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (tested in CI with workerd, on the Neon HTTP driver; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |
+| Runtimes | Node.js (reference), Bun and Deno (CI writes to PostgreSQL through `pg` and `postgres.js`, also in transactions), Cloudflare Workers (tested in CI with workerd, on the Neon HTTP driver; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |
 
 ## Context and limits
 
