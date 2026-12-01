@@ -35,7 +35,7 @@ body:
       label: Environment
       description: Package versions, Node/Bun/Deno/Workers runtime, ORM/driver versions, and PostgreSQL/pooler setup.
       placeholder: |
-        - Packages: @auditstream/node 0.6.0, @auditstream/prisma 0.6.0
+        - Packages: @auditstream/node 0.7.0, @auditstream/prisma 0.7.0
         - Runtime: Node 22.23
         - ORM/driver: @prisma/client 7.10.1, pg 8.23.1
         - PostgreSQL/pooler: PostgreSQL 16.15 behind PgBouncer 1.26
