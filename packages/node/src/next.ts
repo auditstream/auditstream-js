@@ -140,3 +140,69 @@ export function auditAction<TArgs extends readonly unknown[], TResult>(
     );
   };
 }
+
+/**
+ * Wraps a Route Handler with the options given to {@link createWithAudit}.
+ *
+ * `overrides` replaces single options for this handler. An option that is omitted or
+ * `undefined` keeps the value given to the factory.
+ */
+export type AuditedRouteWrapper<TBaseRequest extends Request = Request> = <
+  TRequest extends TBaseRequest = TBaseRequest,
+  TArgs extends readonly unknown[] = [],
+  TResult = Response,
+>(
+  handler: (request: TRequest, ...args: TArgs) => TResult | PromiseLike<TResult>,
+  overrides?: Partial<NextAuditOptions<TRequest>>,
+) => (request: TRequest, ...args: TArgs) => Promise<Awaited<TResult>>;
+
+/**
+ * Wraps a Server Action with the options given to {@link createAuditAction}.
+ *
+ * `overrides` replaces single options for this action. An option that is omitted or
+ * `undefined` keeps the value given to the factory.
+ */
+export type AuditedActionWrapper = <TArgs extends readonly unknown[], TResult>(
+  action: (...args: TArgs) => TResult | PromiseLike<TResult>,
+  overrides?: Partial<NextActionAuditOptions<TArgs>>,
+) => (...args: TArgs) => Promise<Awaited<TResult>>;
+
+/** `NextAuditOptions<TRequest>` is the case where `TArgs` is `[TRequest]`. */
+function mergeOptions<TArgs extends readonly unknown[]>(
+  base: NextActionAuditOptions<TArgs>,
+  overrides: Partial<NextActionAuditOptions<TArgs>> | undefined,
+): NextActionAuditOptions<TArgs> {
+  // `??` and not a spread: `{ required: undefined }` must not turn off a `required` factory.
+  const context = overrides?.context ?? base.context;
+  return {
+    actor: overrides?.actor ?? base.actor,
+    required: overrides?.required ?? base.required,
+    ...(context === undefined ? {} : { context }),
+  };
+}
+
+/**
+ * Creates a {@link withAudit} with the options already set, so that an app configures the actor
+ * once (for example in `lib/audit.ts`) and wraps each Route Handler with the result.
+ *
+ * The wrapper infers the request, the route context and the response of each handler. Pass
+ * `createWithAudit<NextRequest>({ ... })` when the resolvers read `NextRequest` properties.
+ */
+export function createWithAudit<TBaseRequest extends Request = Request>(
+  options: NextAuditOptions<TBaseRequest>,
+): AuditedRouteWrapper<TBaseRequest> {
+  return (handler, overrides) => withAudit(handler, mergeOptions(options, overrides));
+}
+
+/**
+ * Creates an {@link auditAction} with the options already set, so that an app configures the
+ * actor once (for example in `lib/audit.ts`) and wraps each Server Action with the result.
+ *
+ * The wrapper infers the arguments and the result of each action. The arguments of a Server
+ * Action come from the client: resolve the actor from a verified session, not from them.
+ */
+export function createAuditAction(
+  options: NextActionAuditOptions<readonly unknown[]>,
+): AuditedActionWrapper {
+  return (action, overrides) => auditAction(action, mergeOptions(options, overrides));
+}

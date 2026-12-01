@@ -27,6 +27,18 @@ export interface AuditContext {
 }
 
 // @public
+export type AuditedActionWrapper = <TArgs extends readonly unknown[], TResult>(action: (...args: TArgs) => TResult | PromiseLike<TResult>, overrides?: Partial<NextActionAuditOptions<TArgs>>) => (...args: TArgs) => Promise<Awaited<TResult>>;
+
+// @public
+export type AuditedRouteWrapper<TBaseRequest extends Request = Request> = <TRequest extends TBaseRequest = TBaseRequest, TArgs extends readonly unknown[] = [], TResult = Response>(handler: (request: TRequest, ...args: TArgs) => TResult | PromiseLike<TResult>, overrides?: Partial<NextAuditOptions<TRequest>>) => (request: TRequest, ...args: TArgs) => Promise<Awaited<TResult>>;
+
+// @public
+export function createAuditAction(options: NextActionAuditOptions<readonly unknown[]>): AuditedActionWrapper;
+
+// @public
+export function createWithAudit<TBaseRequest extends Request = Request>(options: NextAuditOptions<TBaseRequest>): AuditedRouteWrapper<TBaseRequest>;
+
+// @public
 export interface NestedActor {
     readonly id: string;
     readonly onBehalfOf?: never;
