@@ -88,7 +88,11 @@ Runnable end-to-end apps with real engine-generated migrations and live PostgreS
 
 ## Specification conformance
 
-`@auditstream/node` pins the `spec-v0.2.0` conformance fixtures in [`conformance.json`](conformance.json) (verified by SHA-256) and runs every transport encode and decode case in CI (`packages/node/test/conformance.test.ts`), including without `globalThis.Buffer`. The active-scope cases run through every driver wrapper (`packages/node/test/active-scope.test.ts`) and the Prisma comments plugin (`packages/prisma/test/active-scope.test.ts`).
+`@auditstream/node` pins the `spec-v0.2.0` conformance fixtures in [`conformance.json`](conformance.json) (verified by SHA-256). CI runs every case:
+
+- **Encode and decode** in `@auditstream/node`, also without `globalThis.Buffer`, with the error code of each rejected case (`packages/node/test/conformance.test.ts`).
+- **Active scope** through every driver wrapper (`packages/node/test/active-scope.test.ts`) and the Prisma comments plugin (`packages/prisma/test/active-scope.test.ts`).
+- **Decode, precedence and capture** in PostgreSQL 15 to 19, against the SQL of the engine release in [`engine.json`](engine.json) (`packages/node/test/integration/conformance-engine.test.ts`).
 
 ## Local development
 

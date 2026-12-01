@@ -5,8 +5,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuditstreamError, audit } from "../../src/index.js";
 
-// `auditstream init --migrations sql --table public.invoice --app-role app_user`, written by
-// scripts/engine-fixtures.mjs with the CLI that engine.json names.
+// Written by scripts/engine-fixtures.mjs with the CLI that engine.json names.
 const MIGRATION_SQL = readFileSync(
   fileURLToPath(new URL("fixtures/engine.sql", import.meta.url)),
   "utf8",

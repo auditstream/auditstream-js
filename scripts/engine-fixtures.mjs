@@ -59,8 +59,17 @@ const FIXTURES = [
   {
     file: "packages/node/test/integration/fixtures/engine.sql",
     format: "sql",
-    setupSql: "CREATE TABLE invoice (id integer PRIMARY KEY)",
-    init: ["--table", "public.invoice"],
+    setupSql: () => captureSchema("kit-t1-t9"),
+    init: KIT_EXCLUDED,
+  },
+  {
+    // The tables of every case in conformance/capture/edge-tables.json.
+    file: "packages/node/test/integration/fixtures/engine-edge.sql",
+    format: "sql",
+    setupSql: () => captureSchema("edge-tables"),
+    init: ["document", "ledger", "move_log", "project", "scratch_log", "shipment", "task"].flatMap(
+      (table) => ["--table", `public.${table}`],
+    ),
   },
   {
     file: "examples/hono-drizzle/drizzle/0001_auditstream.sql",
@@ -85,6 +94,14 @@ const READMES = [
   "README.md",
   ...["node", "prisma", "drizzle"].map((p) => `packages/${p}/README.md`),
 ];
+
+/** The `CREATE` statements of all cases of a conformance file, without repetitions. */
+function captureSchema(name) {
+  const path = join(ROOT, "conformance", "capture", `${name}.json`);
+  const { cases } = JSON.parse(readFileSync(path, "utf8"));
+  const statements = cases.flatMap(({ input }) => input.schema_sql.split(/;\s*(?:\n|$)/));
+  return `${[...new Set(statements.filter(Boolean))].join(";\n")};`;
+}
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -123,7 +140,7 @@ function write() {
     try {
       psql(admin, `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
       psql(admin, `CREATE DATABASE ${database}`);
-      let setupSql = fixture.setupSql;
+      let setupSql = fixture.setupSql?.();
       if (fixture.migrations) {
         const target = join(work, fixture.target);
         mkdirSync(dirname(target), { recursive: true });
