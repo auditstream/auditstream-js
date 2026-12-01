@@ -20,24 +20,20 @@ jobs:
           - name: Prisma, newest 7.x
             filter: "@auditstream/prisma"
             packages: "@prisma/client @prisma/adapter-pg @prisma/adapter-neon @prisma/sqlcommenter prisma"
-            package: "@prisma/client"
-            pattern: '^7\.\d+\.\d+$'
+            line: prisma-7
           - name: Prisma, newest 7.x development build
             filter: "@auditstream/prisma"
             packages: "@prisma/client @prisma/adapter-pg @prisma/adapter-neon @prisma/sqlcommenter prisma"
-            package: "@prisma/client"
-            pattern: '^7\.\d+\.\d+-dev\.\d+$'
+            line: prisma-7-dev
             prerelease: true
           - name: Drizzle, newest 0.x
             filter: "@auditstream/drizzle"
             packages: drizzle-orm
-            package: drizzle-orm
-            pattern: '^0\.\d+\.\d+$'
+            line: drizzle-0
           - name: Drizzle, newest 1.x
             filter: "@auditstream/drizzle"
             packages: drizzle-orm-v1
-            package: drizzle-orm
-            pattern: '^1\.\d+\.\d+(-rc\.\d+)?$'
+            line: drizzle-1
             alias: "npm:drizzle-orm@"
             prerelease: true
     steps:
@@ -48,22 +44,22 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
-          cache: pnpm
-      # A failure here fails the job, also for pre-releases.
+      # A failure here fails the job, also for pre-releases. The lockfile cannot cover these versions:
+      # the job has a read-only token and no cache, pnpm waits for minimumReleaseAge, and
+      # allowBuilds blocks install scripts.
       - name: Install the newest versions
         env:
           ALIAS: ${{ matrix.alias }}
-          PACKAGE: ${{ matrix.package }}
+          LINE: ${{ matrix.line }}
           PACKAGES: ${{ matrix.packages }}
-          PATTERN: ${{ matrix.pattern }}
         run: |
-          version="$(node scripts/newest-version.mjs "$PACKAGE" "$PATTERN")"
+          version="$(node scripts/newest-version.mjs "$LINE")"
           versions=()
           for package in $PACKAGES; do
             versions+=("$package=$ALIAS$version")
           done
           node scripts/use-versions.mjs "${versions[@]}"
-          pnpm install --no-frozen-lockfile
+          pnpm install --no-frozen-lockfile # NOSONAR
       - run: pnpm build
       - name: Run the integration suite
         continue-on-error: ${{ matrix.prerelease == true }}
