@@ -22,7 +22,7 @@ function createTaggedPoolExecutor(pool: pg.Pool): AuditLogExecutor {
   };
 }
 
-describe("audit.log() Postgres integration", () => {
+describe("audit.log() PostgreSQL integration", () => {
   let db: TestDatabase;
   let adminClient: pg.Client;
   let appPool: pg.Pool;

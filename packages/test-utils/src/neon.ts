@@ -2,12 +2,12 @@ import { GenericContainer, type StartedTestContainer, Wait } from "testcontainer
 
 /**
  * Community Neon local HTTP + WebSocket proxy image pinned by digest for deterministic CI runs.
- * Proxies HTTP (`/sql`) and WebSocket (`/v1`, `/v2`) traffic on port 4444 to an upstream Postgres.
+ * Proxies HTTP (`/sql`) and WebSocket (`/v1`, `/v2`) traffic on port 4444 to an upstream PostgreSQL.
  */
 export const DEFAULT_NEON_PROXY_IMAGE: string =
   "ghcr.io/timowilhelm/local-neon-http-proxy@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a";
 
-/** Options for starting the local Neon proxy container in front of the test Postgres cluster. */
+/** Options for starting the local Neon proxy container in front of the test PostgreSQL cluster. */
 export interface StartNeonProxyOptions {
   /** Override the container image (defaults to {@link DEFAULT_NEON_PROXY_IMAGE}). */
   readonly image?: string;
@@ -15,7 +15,7 @@ export interface StartNeonProxyOptions {
   readonly database?: string;
 }
 
-/** Minimal cluster network metadata required to connect the Neon proxy to the test Postgres server. */
+/** Minimal cluster network metadata required to connect the Neon proxy to the test PostgreSQL server. */
 export interface NeonProxyClusterTarget {
   readonly adminHost: string;
   readonly adminPort: number;
@@ -238,7 +238,7 @@ function formatPgUrl(
 }
 
 /**
- * Starts `ghcr.io/timowilhelm/local-neon-http-proxy` pointing at the supplied test Postgres target.
+ * Starts `ghcr.io/timowilhelm/local-neon-http-proxy` pointing at the supplied test PostgreSQL target.
  */
 export async function startNeonProxyForCluster(
   cluster: NeonProxyClusterTarget,

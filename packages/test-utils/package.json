@@ -2,7 +2,7 @@
   "name": "@auditstream/test-utils",
   "version": "0.1.0",
   "private": true,
-  "description": "Internal Postgres and PgBouncer test harness for auditstream-js",
+  "description": "Internal PostgreSQL and PgBouncer test harness for auditstream-js",
   "type": "module",
   "license": "MIT",
   "exports": {

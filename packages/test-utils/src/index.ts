@@ -27,10 +27,10 @@ export const APP_PASSWORD: string = "auditstream_app_pw";
 const DEFAULT_PG_IMAGE = "postgres:16-alpine";
 const DEFAULT_PGBOUNCER_IMAGE = "edoburu/pgbouncer:v1.26.1-p0";
 // Cluster-wide advisory lock serializing role DDL and `template1` cloning when
-// multiple test workers share an external Postgres via `TEST_DATABASE_URL`.
+// multiple test workers share an external PostgreSQL via `TEST_DATABASE_URL`.
 const CLUSTER_INIT_LOCK_KEY = 7842109356123;
 
-/** Connection URLs and cleanup handle for an isolated per-test Postgres database. */
+/** Connection URLs and cleanup handle for an isolated per-test PostgreSQL database. */
 export interface TestDatabase {
   readonly database: string;
   readonly adminUrl: string;
@@ -174,7 +174,7 @@ async function getCluster(): Promise<ClusterState> {
 }
 
 /**
- * Creates a fresh Postgres database cloned from the prototype-schema template.
+ * Creates a fresh PostgreSQL database cloned from the prototype-schema template.
  * Uses `TEST_DATABASE_URL` when set, otherwise starts a container via `@testcontainers/postgresql`.
  */
 export async function createTestDatabase(): Promise<TestDatabase> {
@@ -323,7 +323,7 @@ export async function startPgBouncer(
 }
 
 /**
- * Stops the shared testcontainer Postgres cluster (or drops the template database on external Postgres).
+ * Stops the shared testcontainer PostgreSQL cluster (or drops the template database on external PostgreSQL).
  */
 export async function stopTestCluster(): Promise<void> {
   if (!clusterPromise) {
@@ -358,7 +358,7 @@ export async function stopTestCluster(): Promise<void> {
 }
 
 /**
- * Starts a local Neon HTTP + WebSocket proxy container in front of the test Postgres cluster.
+ * Starts a local Neon HTTP + WebSocket proxy container in front of the test PostgreSQL cluster.
  */
 export async function startNeonProxy(
   options: StartNeonProxyOptions = {},

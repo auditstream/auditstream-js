@@ -169,7 +169,7 @@ describe("examples/next-prisma hardening (#94)", () => {
     await queryActivityFeed({ tenant: "org_acme", since: "2099-01-01" });
     expect(recordedQueries).toHaveLength(1);
 
-    // 5. All oversized, inverted, or malformed date bounds reject with INVALID_QUERY before querying Postgres.
+    // 5. All oversized, inverted, or malformed date bounds reject with INVALID_QUERY before querying PostgreSQL.
     recordedQueries.length = 0;
     const oneMsPastMaxIso = new Date(
       fixedNow.getTime() - MAX_ACTIVITY_WINDOW_DAYS * 24 * 60 * 60 * 1000 - 1,

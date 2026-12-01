@@ -13,7 +13,7 @@ function encodeComment(actor: { type: string; id: string }): string {
   return `/*auditstream='${b64}'*/`;
 }
 
-describe("test-utils Postgres and PgBouncer harness", () => {
+describe("test-utils PostgreSQL and PgBouncer harness", () => {
   let db: TestDatabase | undefined;
   let bouncer: PgBouncerInstance | undefined;
 

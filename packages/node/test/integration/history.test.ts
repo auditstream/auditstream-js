@@ -3,7 +3,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { audit, tagSql } from "../../src/index.js";
 
-describe("audit.history() live Postgres integration", () => {
+describe("audit.history() live PostgreSQL integration", () => {
   let db: TestDatabase;
   let appPool: pg.Pool;
 
