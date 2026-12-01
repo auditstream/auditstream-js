@@ -15,7 +15,7 @@ pnpm check                                                # biome ci, typecheck,
 pnpm test:workers                                         # Cloudflare Workers (workerd) runtime smoke test
 pnpm test:packed                                          # README snippets and test suites against the packed tarballs in a clean project
 pnpm test:published                                       # the same against the published versions
-pnpm --filter @auditstream/test-utils test:integration    # Postgres + PgBouncer harness test
+pnpm --filter @auditstream/test-utils test:integration    # PostgreSQL + PgBouncer harness test
 pnpm changeset                                            # add a changeset (required for package changes)
 ```
 
@@ -34,11 +34,11 @@ packages/
   node/                     @auditstream/node: AsyncLocalStorage context, audit.as(), audit.log(), /express, /hono, /next, /pg, /postgres-js, /neon-http
   prisma/                   @auditstream/prisma: Prisma 7.1+ SQL comments plugin and set_config fallback
   drizzle/                  @auditstream/drizzle: Drizzle 1.x helper and backwards-compatible re-exports of /pg, /neon-http, /postgres-js wrappers
-  test-utils/               private Postgres + PgBouncer test harness
+  test-utils/               private PostgreSQL + PgBouncer test harness
 examples/                   example apps (Next.js + Prisma, Hono + Drizzle)
 ```
 
-## Postgres tests
+## PostgreSQL tests
 
 - Integration tests use `TEST_DATABASE_URL` when set, otherwise `@testcontainers/postgresql` (configurable with `TEST_PG_IMAGE`).
 - `createTestDatabase()` clones a fresh database per test from a template holding the prototype schema; `startPgBouncer()` adds PgBouncer 1.26+ in transaction mode.
@@ -55,7 +55,7 @@ Full rationale in [Adapters (TypeScript)](https://github.com/auditstream/auditst
 - **ESM only, single context:** no CommonJS build or `require` export condition; `@auditstream/node` is always a peer dependency of ORM adapters, never a direct dependency.
 - **Runtime portability:** use `AsyncLocalStorage.run()` only (never `enterWith()`); wrap Next.js Route Handlers and Server Actions rather than `proxy`.
 - **Supported ORMs:** `@prisma/client` `>=7.1.0 <8` (never peer the `prisma` CLI) and `drizzle-orm` `0.45` and `1.x`.
-- **No capture logic in TypeScript:** Postgres triggers record DB changes; `audit.log()` writes app events only through `auditstream.log_event`.
+- **No capture logic in TypeScript:** PostgreSQL triggers record DB changes; `audit.log()` writes app events only through `auditstream.log_event`.
 
 ## Generated files and boundaries
 

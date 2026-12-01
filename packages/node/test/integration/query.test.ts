@@ -9,7 +9,7 @@ import { type AuditQueryValues, audit, tagSql } from "../../src/index.js";
 const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
 const LOG_EVENT_FIXTURE_SQL = readFileSync(resolve(FIXTURE_DIR, "fixtures/log-event.sql"), "utf8");
 
-describe("audit.query() live Postgres integration", () => {
+describe("audit.query() live PostgreSQL integration", () => {
   let db: TestDatabase;
   let adminClient: pg.Client;
   let appPool: pg.Pool;

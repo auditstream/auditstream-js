@@ -176,7 +176,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Run Postgres and PgBouncer integration tests
+      - name: Run PostgreSQL and PgBouncer integration tests
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: |
