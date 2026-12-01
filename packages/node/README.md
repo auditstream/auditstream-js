@@ -127,7 +127,7 @@ export async function loadInvoiceActivity() {
 
 ### Framework integrations
 
-**Protected routes:** set `required: true` in Express, Hono, `withAudit()`, `auditAction()` or their factories to deny a request whose `actor` resolves to `undefined`, for example because the middleware is mounted before authentication. The route does not run; your error handler receives an `AuditstreamError` with the code `INVALID_ACTOR`, which you map to `401`. Without it, such a request runs with no actor and its writes are recorded with `actor = NULL`.
+**Protected routes:** set `required: true` in Express, Hono, `withAudit()`, `auditAction()` or their factories to deny a request whose `actor` resolves to `undefined`, for example because the middleware is mounted before authentication. The route does not run. In Express and Hono, your error handler receives an `AuditstreamError` with the code `INVALID_ACTOR`, which you map to `401`. In Next.js, the wrapped handler or action rejects with that error: catch it around the call to answer `401`, because an uncaught error answers `500`. Without `required`, such a request runs with no actor and its writes are recorded with `actor = NULL`.
 
 > **Security:** Always resolve `actor.id` and `actor.tenant` from a verified session, signed cookie, or validated JWT — never directly from unverified client headers. If a reverse proxy or Next.js `proxy` forwards identity in a header, it must strip or overwrite that header on every incoming request.
 
