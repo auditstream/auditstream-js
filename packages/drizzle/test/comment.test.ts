@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AuditstreamError, audit, decodeScope, encodeScope, isTagged } from "@auditstream/node";
-import { eq as eqV1 } from "drizzle-orm-v1";
+import { defineRelations, eq as eqV1 } from "drizzle-orm-v1";
 import { drizzle as drizzleV1 } from "drizzle-orm-v1/node-postgres";
 import { integer as integerV1, pgTable as pgTableV1, text as textV1 } from "drizzle-orm-v1/pg-core";
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,37 @@ const invoiceV1 = pgTableV1("invoice", {
 });
 
 describe("auditComment()", () => {
+  it("adds exactly one tag to every kind of query that accepts a comment", async () => {
+    const relations = defineRelations({ invoiceV1 });
+    const db = drizzleV1.mock({ relations });
+    const actor = { type: "user" as const, id: "usr_42" };
+    const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    const build = () => ({
+      select: db.select().from(invoiceV1).comment(auditComment({ traceparent })),
+      insert: db.insert(invoiceV1).values({ id: 1 }).comment(auditComment({ traceparent })),
+      update: db.update(invoiceV1).set({ status: "x" }).comment(auditComment({ traceparent })),
+      delete: db
+        .delete(invoiceV1)
+        .where(eqV1(invoiceV1.id, 1))
+        .comment(auditComment({ traceparent })),
+      findMany: db.query.invoiceV1.findMany({ comment: auditComment({ traceparent }), limit: 1 }),
+      findFirst: db.query.invoiceV1.findFirst({ comment: auditComment({ traceparent }) }),
+    });
+
+    const scoped = await audit.as(actor, () => build());
+    for (const [kind, query] of Object.entries(scoped)) {
+      const { sql } = query.toSQL();
+      expect([kind, sql.match(/auditstream=/g)?.length]).toEqual([kind, 1]);
+      expect([kind, sql.includes(`traceparent='${traceparent}'`)]).toEqual([kind, true]);
+      expect([kind, decodeScope(sql).actor]).toEqual([kind, actor]);
+    }
+    for (const [kind, query] of Object.entries(build())) {
+      const { sql } = query.toSQL();
+      expect([kind, sql.includes("auditstream=")]).toEqual([kind, false]);
+      expect([kind, sql.includes("traceparent=")]).toEqual([kind, true]);
+    }
+  });
+
   it("returns {} outside an audit.as() scope when extra is omitted", () => {
     expect(auditComment()).toEqual({});
   });
