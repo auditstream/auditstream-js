@@ -15,7 +15,7 @@ TypeScript adapters and query helpers for [Auditstream](https://github.com/audit
 
 Application code never writes audit rows directly. These packages propagate the active actor through `AsyncLocalStorage` and attach it to outgoing SQL queries so database capture triggers record who acted — including delegated AI agents (`onBehalfOf`).
 
-**Status:** v0.5.0 (pre-1.0), targeting [Auditstream Specification 0.2.0 (`spec-v0.2.0`)](https://github.com/auditstream/auditstream/tree/spec-v0.2.0/spec).
+**Status:** v0.6.0 (pre-1.0), targeting [Auditstream Specification 0.2.0 (`spec-v0.2.0`)](https://github.com/auditstream/auditstream/tree/spec-v0.2.0/spec).
 
 ## Packages
 
