@@ -1,6 +1,5 @@
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { createFactory } from "hono/factory";
-import type { JwtVariables } from "hono/jwt";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { auditstream } from "../src/hono.js";
 import { type Actor, AuditstreamError, audit } from "../src/index.js";
@@ -205,8 +204,9 @@ describe("@auditstream/node/hono", () => {
       Bindings: AppEnv["Bindings"];
     };
 
+    // The shape of `JwtVariables`, which Hono 4.0 does not export.
     type JwtAppEnv = {
-      Variables: JwtVariables<{ sub?: unknown } | undefined>;
+      Variables: { jwtPayload: { sub?: unknown } | undefined };
     };
 
     // 1. Explicit generic `auditstream<AppEnv>({ ... })` + mounting on extended Hono<ExtendedEnv>
@@ -314,7 +314,7 @@ describe("@auditstream/node/hono", () => {
       }),
     );
 
-    const factoryApp = factory.createApp();
+    const factoryApp = new Hono<AppEnv>();
     factoryApp.use("*", async (c, next) => {
       c.set("authUserId", "usr_factory_1");
       await next();
@@ -328,7 +328,7 @@ describe("@auditstream/node/hono", () => {
       scope: { actor: { type: "user", id: "usr_factory_1" }, context: { source: "factory" } },
     });
 
-    // 4. Typed `JwtVariables` works without any `as` cast
+    // 4. A typed `jwtPayload` works without any `as` cast
     const jwtApp = new Hono<JwtAppEnv>();
     jwtApp.use("/api/*", async (c, next) => {
       c.set("jwtPayload", { sub: "usr_jwt_1" });

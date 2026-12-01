@@ -215,6 +215,11 @@ jobs:
             node: "26"
             versions: drizzle-orm=0.45.2 drizzle-orm-v1=npm:drizzle-orm@1.0.0-rc.1
             packages: drizzle
+          - name: Express 4.21.0 and 5.0.0, Hono 4.0.0, Next.js 16.0.0
+            node: "26"
+            versions: >-
+              express=5.0.0 express-v4=npm:express@4.21.0 hono=4.0.0 next=16.0.0
+            packages: node
     env:
       PACKAGES: ${{ matrix.packages }}
       VERSIONS: ${{ matrix.versions }}
