@@ -1,5 +1,11 @@
 # @auditstream/drizzle
 
+## 0.7.0
+
+### Patch Changes
+
+- b9b496b: Documentation: the support tables name the required engine (`0.2.0` or newer within `0.2.x`) and the versions that CI tests, oldest and newest.
+
 ## 0.6.0
 
 No changes in this release.
