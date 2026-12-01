@@ -39,8 +39,9 @@ Then install `@auditstream/node` alongside the ORM adapter you use:
 # Plain pg / postgres.js / Neon / Kysely / TypeORM / Knex
 pnpm add @auditstream/node
 
-# Prisma 7.1+
-pnpm add @auditstream/node @auditstream/prisma @prisma/client
+# Prisma 7.1+ (without a version, npm installs a pre-release of the Prisma 8 CLI)
+pnpm add @auditstream/node @auditstream/prisma @prisma/client@7
+pnpm add -D prisma@7
 
 # Drizzle 0.45 or 1.x
 pnpm add @auditstream/node @auditstream/drizzle drizzle-orm
@@ -79,11 +80,11 @@ Runnable end-to-end apps with real engine-generated migrations and live PostgreS
 
 | Dependency | Supported versions |
 | --- | --- |
-| Node.js | `22.12` or newer (CI tests `22`, `24`, and `26`) |
+| Node.js | `22.12` or newer (CI tests `22.12.0` and the newest `22`, `24`, and `26`) |
 | Engine ([`auditstream` CLI](https://auditstream.dev/docs/getting-started/)) | `0.2.0` or newer within `0.2.x` (tested with `0.2.4`) |
 | PostgreSQL | `15` to `19` (only supported engine; MySQL is under evaluation) |
-| Prisma | `@prisma/client` `7.1` or newer within `7.x` (Prisma 6 is unsupported; Prisma 8 follows its stable release; the `prisma` CLI is never a peer dependency) |
-| Drizzle | `0.45` and `1.x` |
+| Prisma | `@prisma/client` `7.1` or newer within `7.x` (CI tests `7.1.0` and `7.10.1`; Prisma 6 is unsupported; Prisma 8 follows its stable release; the `prisma` CLI is never a peer dependency) |
+| Drizzle | `0.45` from `0.45.2` and `1.x` from `1.0.0-rc.1` (CI tests `0.45.2`, `0.45.4`, `1.0.0-rc.1` and `1.0.0-rc.6`) |
 | Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (`@auditstream/node` tested in CI with workerd except `/express`; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |
 
 ## Specification conformance
