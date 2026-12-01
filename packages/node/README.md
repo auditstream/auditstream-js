@@ -240,6 +240,7 @@ export const GET = withAppAudit(async () => new Response("public"), { required: 
 | Dependency | Supported versions |
 | --- | --- |
 | Node.js | `22.12` or newer (CI tests `22`, `24`, and `26`) |
+| Engine ([`auditstream` CLI](https://auditstream.dev/docs/getting-started/)) | `0.2.0` or newer within `0.2.x` (tested with `0.2.4`) |
 | PostgreSQL | `15` to `19` |
 | Prisma | `@prisma/client` `7.1` or newer within `7.x` (via `@auditstream/prisma`) |
 | Drizzle | `0.45` and `1.x` (via `@auditstream/drizzle`) |
