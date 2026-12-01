@@ -51,14 +51,16 @@ Wrap request or job work in `audit.as()` — the adapter attaches the actor to e
 
 ```ts
 import { audit } from "@auditstream/node";
-import { auditstream } from "@auditstream/prisma";
+import { auditstream, wrapPrisma } from "@auditstream/prisma";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client.js";
 
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
-  comments: [auditstream()],
-});
+const prisma = wrapPrisma(
+  new PrismaClient({
+    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+    comments: [auditstream()],
+  }),
+);
 
 await audit.as({ type: "user", id: "usr_42" }, () =>
   prisma.invoice.update({ where: { id: 1 }, data: { status: "paid" } }),

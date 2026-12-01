@@ -18,6 +18,7 @@ import {
   type PrismaRawExecutor,
   type PrismaTransactionRunner,
   type SqlCommenterPlugin,
+  wrapPrisma,
 } from "../../../src/index.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -232,7 +233,7 @@ describe("@auditstream/prisma on real engine-generated migrations", () => {
     const startId = await resetDataAndGetCursor(adminClient);
     const pool = new pg.Pool({ connectionString: db.appUrl, max: 5 });
     const adapter = new PrismaPg(pool);
-    const prisma = new PrismaClient({ adapter, comments: [auditstream()] });
+    const prisma = wrapPrisma(new PrismaClient({ adapter, comments: [auditstream()] }));
 
     const agent: Actor = {
       type: "ai_agent",
@@ -506,7 +507,7 @@ describe("@auditstream/prisma on real engine-generated migrations", () => {
     const pgbUrl = pgbouncer.urlFor(db.database, "app");
     const pool = new pg.Pool({ connectionString: pgbUrl, max: 5 });
     const adapter = new PrismaPg(pool);
-    const prisma = new PrismaClient({ adapter, comments: [auditstream()] });
+    const prisma = wrapPrisma(new PrismaClient({ adapter, comments: [auditstream()] }));
 
     const ids = Array.from({ length: 40 }, (_, i) => i);
 

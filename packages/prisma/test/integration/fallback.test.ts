@@ -9,6 +9,7 @@ import {
   type PrismaRawExecutor,
   type PrismaTransactionRunner,
   type SqlCommenterPlugin,
+  wrapPrisma,
 } from "../../src/index.js";
 
 interface InvoiceDelegate {
@@ -105,7 +106,7 @@ describe("@auditstream/prisma auditTransaction() set_config integration", () => 
     const adapter = new PrismaPg(pool);
 
     const prismaNoComments = new PrismaClient({ adapter });
-    const prismaWithComments = new PrismaClient({ adapter, comments: [auditstream()] });
+    const prismaWithComments = wrapPrisma(new PrismaClient({ adapter, comments: [auditstream()] }));
 
     try {
       await prismaNoComments.invoice.create({ data: { id: 1, status: "seed", total: 10 } });

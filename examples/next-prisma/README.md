@@ -4,7 +4,7 @@ This example shows Next.js 16 App Router running with Prisma 7 and Auditstream.
 
 ## What it shows
 
-- Prisma 7 using the `prisma-client` generator, `prisma.config.ts`, `PrismaPg` (`max: 5`), and `comments: [auditstream()]`.
+- Prisma 7 using the `prisma-client` generator, `prisma.config.ts`, `PrismaPg` (`max: 5`), `comments: [auditstream()]`, and `wrapPrisma()`.
 - Route Handlers (`POST /api/invoices`, `PATCH /api/invoices/[id]`) wrapped with `withAudit` from `@auditstream/node/next`.
 - A Server Action (`src/app/actions.ts`) wrapped with `auditAction` from `@auditstream/node/next`.
 - A `set_config` fallback route (`POST /api/invoices/[id]/approve`) using `auditTransaction` from `@auditstream/prisma`.

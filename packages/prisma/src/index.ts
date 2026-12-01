@@ -1,10 +1,12 @@
 import { audit, encodeScope } from "@auditstream/node";
+import { isWrappedDispatch } from "./wrap.js";
 
 export {
   auditTransaction,
   type PrismaRawExecutor,
   type PrismaTransactionRunner,
 } from "./fallback.js";
+export { wrapPrisma } from "./wrap.js";
 
 /** Package identifier exported by `@auditstream/prisma`. */
 export const PACKAGE_NAME: "@auditstream/prisma" = "@auditstream/prisma";
@@ -37,8 +39,11 @@ export type SqlCommenterPlugin = (context?: SqlCommenterContext) => SqlCommenter
 
 /**
  * Creates a Prisma 7 SQL comments plugin that attaches the active `audit.as()` actor and
- * context as an `auditstream` sqlcommenter tag.
+ * context as an `auditstream` sqlcommenter tag. Wrap the client with {@link wrapPrisma}.
  *
+ * - **Needs `wrapPrisma()`:** Prisma sends the queries of concurrent transactions in the async
+ *   context of one of them, so the plugin alone could read the actor of another request. Inside an
+ *   `audit.as()` scope it throws unless the client is wrapped.
  * - **Supported versions:** Requires `@prisma/client` 7.1.0 or newer within Prisma 7.x
  *   (`>=7.1.0 <8`). Prisma 6 is not supported.
  * - **Empty outside scope:** Outside an active `audit.as()` scope, the plugin returns `{}`
@@ -55,13 +60,15 @@ export type SqlCommenterPlugin = (context?: SqlCommenterContext) => SqlCommenter
  * ```ts
  * import { PrismaPg } from "@prisma/adapter-pg";
  * import { audit } from "@auditstream/node";
- * import { auditstream } from "@auditstream/prisma";
+ * import { auditstream, wrapPrisma } from "@auditstream/prisma";
  * import { PrismaClient } from "./generated/prisma/client";
  *
- * const prisma = new PrismaClient({
- *   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
- *   comments: [auditstream()],
- * });
+ * const prisma = wrapPrisma(
+ *   new PrismaClient({
+ *     adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+ *     comments: [auditstream()],
+ *   }),
+ * );
  *
  * await audit.as({ type: "user", id: "usr_1" }, () =>
  *   prisma.invoice.update({ where: { id: 1 }, data: { status: "paid" } }),
@@ -73,6 +80,11 @@ export function auditstream(): SqlCommenterPlugin {
     const scope = audit.current();
     if (!scope) {
       return {};
+    }
+    if (!isWrappedDispatch()) {
+      throw new Error(
+        "auditstream(): wrap the Prisma client with wrapPrisma(); without it a transaction can be recorded with the actor of a concurrent one",
+      );
     }
     return { auditstream: encodeScope(scope) };
   };

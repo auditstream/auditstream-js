@@ -24,19 +24,21 @@ Name the version of the `prisma` CLI: without it, npm installs the Prisma 8 pre-
 
 ### SQL comments plugin (`auditstream`)
 
-Register `auditstream()` in your Prisma 7 client `comments` array. Every write inside `audit.as()` receives one trailing `auditstream` tag:
+Register `auditstream()` in your Prisma 7 client `comments` array and wrap the client with `wrapPrisma()`. Every write inside `audit.as()` receives one trailing `auditstream` tag:
 
 ```ts
 import { audit } from "@auditstream/node";
-import { auditstream } from "@auditstream/prisma";
+import { auditstream, wrapPrisma } from "@auditstream/prisma";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client.js";
 
 const adapter = new PrismaPg({ connectionString: "postgres://localhost/app" });
-const prisma = new PrismaClient({
-  adapter,
-  comments: [auditstream()],
-});
+const prisma = wrapPrisma(
+  new PrismaClient({
+    adapter,
+    comments: [auditstream()],
+  }),
+);
 
 await audit.as({ type: "user", id: "usr_42" }, () =>
   prisma.invoice.update({
@@ -45,6 +47,8 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
   }),
 );
 ```
+
+**Why the wrapper:** Prisma sends the queries of concurrent transactions that arrive in the same tick together, in the async context of the first one. Without `wrapPrisma()` a transaction could be recorded with the actor of another request, so inside an `audit.as()` scope the plugin throws if the client is not wrapped. The wrapper returns the same client and also covers clients made with `$extends()`. It uses the request handler of the client, which is internal to Prisma: CI tests it on the oldest and the newest Prisma 7, and it throws when it does not find that handler.
 
 ### Transaction fallback (`auditTransaction`)
 
