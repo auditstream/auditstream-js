@@ -235,7 +235,7 @@ function wrapConnectResult(result: unknown): unknown {
 /**
  * Wraps a `node-postgres` (`pg.Pool`) or Neon WebSocket (`@neondatabase/serverless` `Pool`)
  * instance so every SQL statement carries the caller's active `audit.as()` actor as a trailing
- * sqlcommenter tag per Auditstream Specification 0.2.0.
+ * sqlcommenter tag per Auditstream Specification 0.2.
  *
  * Works with plain `pg`, Kysely, TypeORM, Knex, Drizzle, or any other library backed by a
  * `pg.Pool`-compatible client without requiring any ORM peer dependency.

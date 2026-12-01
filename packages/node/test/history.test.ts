@@ -85,7 +85,7 @@ const VALID_EXAMPLES: readonly string[] = [
 ];
 
 describe("HistoryEntry and ExportRecord types", () => {
-  it("pins normative Specification 0.2.0 field types with expectTypeOf", () => {
+  it("pins normative Specification 0.2 field types with expectTypeOf", () => {
     expectTypeOf<HistoryEntry["id"]>().toEqualTypeOf<string>();
     expectTypeOf<HistoryEntry["xact_id"]>().toEqualTypeOf<string>();
     expectTypeOf<HistoryEntry["table_oid"]>().toEqualTypeOf<number | null>();
@@ -126,7 +126,7 @@ describe("HistoryEntry and ExportRecord types", () => {
 });
 
 describe("parseExportRecord()", () => {
-  it("validates every Spec 0.2.0 example against event.schema.json (ajv) and parses cleanly", () => {
+  it("validates every Spec 0.2 example against event.schema.json (ajv) and parses cleanly", () => {
     const ajv = new Ajv2020({ strict: false });
     addFormats.default(ajv);
     const validate = ajv.compile(eventSchema);

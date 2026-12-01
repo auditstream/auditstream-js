@@ -72,7 +72,7 @@ export interface AuditNamespace {
    * Records an application-level audit event through `auditstream.log_event($1::text, $2::jsonb, $3::jsonb)`
    * using the caller's audited database client (`exec`).
    *
-   * Validates the event against Specification 0.2.0 before calling `exec`, runs `exec` inside the
+   * Validates the event against Specification 0.2 before calling `exec`, runs `exec` inside the
    * caller's active `audit.as()` scope, propagates errors from `exec` unchanged, and resolves to `undefined`.
    */
   log(exec: AuditLogExecutor, event: AuditLogEvent): Promise<void>;
