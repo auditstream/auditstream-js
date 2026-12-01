@@ -69,7 +69,7 @@ async function install(project) {
   }
 }
 
-// The Prisma suite needs a generated client. `pnpm typecheck` fails on a leftover one (#130).
+// The Prisma suite needs a generated client. Remove it afterwards, unless it was there before.
 const GENERATED_CLIENT = join(ROOT, "packages", "prisma", "test", "integration", "generated");
 const keepGeneratedClient = existsSync(GENERATED_CLIENT);
 

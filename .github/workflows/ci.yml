@@ -183,6 +183,8 @@ jobs:
           pnpm --filter @auditstream/node test:integration
           pnpm --filter @auditstream/drizzle test:integration
           pnpm --filter @auditstream/prisma test:integration
+      - name: Typecheck with the generated Prisma client in place
+        run: pnpm --filter @auditstream/prisma typecheck
 
   smoke-runtimes:
     needs: changes
