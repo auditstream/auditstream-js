@@ -16,6 +16,7 @@
     "build": "turbo run build",
     "test": "turbo run test",
     "test:smoke": "turbo run test:smoke",
+    "bench": "turbo run build --filter=@auditstream/node && node bench/adapters.mjs",
     "test:packed": "turbo run build && node scripts/test-packed.mjs",
     "test:published": "turbo run build && node scripts/test-packed.mjs --published",
     "smoke:generate": "pnpm --filter @auditstream/prisma exec prisma generate --config smoke/database/prisma.config.ts",
