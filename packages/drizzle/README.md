@@ -153,7 +153,7 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 - **Next.js `proxy`:** `AsyncLocalStorage` does not cross Next.js `proxy`. Pass actor data through headers, cookies, rewrites, redirects, or URLs, and wrap handlers with `@auditstream/node/next`.
 - **Background jobs:** Jobs outside a request have no ambient actor. Open a scope with a `service` or `system` actor.
 - **Drizzle 1.x raw SQL, transactions, and `postgres.js` prepared statements:** `db.execute(sql)` and transaction control have no `.comment()` method. Use a driver wrapper, which avoids double-tagging statements already tagged by `auditComment()` while still disabling server-side named prepared statements (`prepare: false` / dropping `name`). Standalone `postgres.js` users calling `auditComment()` without `wrapPostgresJs()` must configure `postgres(url, { prepare: false })` to prevent unbounded `pg_prepared_statements` growth across actors.
-- **AWS RDS Proxy:** Trailing SQL comments are the default transport because `set_config(..., true)` pins RDS Proxy sessions.
+- **AWS RDS Proxy (not tested):** [AWS documents](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy-pinning.html) that `set_config(..., true)` pins the session and names no rule about comments for PostgreSQL, so trailing comments are the default transport. A statement over 16 KB pins the session in any case.
 
 ## Links
 

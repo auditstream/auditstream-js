@@ -23,8 +23,8 @@ export interface PrismaTransactionRunner<TTx extends PrismaRawExecutor, TOptions
  * using a bound parameter from `setConfigValue()`.
  *
  * - **When to use:** Use `auditTransaction()` when SQL comments cannot reach PostgreSQL
- *   (notably under Prisma Accelerate, where comment plugins do not receive SQL and comment
- *   delivery is undocumented).
+ *   (for example behind a proxy that strips them, or under Prisma Accelerate, which is not tested:
+ *   Prisma documents that plugins do not receive the SQL there, not whether comments arrive).
  * - **Precedence & isolation:** `set_config('auditstream.actor', $1, true)` is transaction-local
  *   (`is_local = true`), wins over any SQL comment on the same statement, and resets to an empty
  *   string once the transaction commits or rolls back so actors cannot leak across pooled
@@ -36,8 +36,8 @@ export interface PrismaTransactionRunner<TTx extends PrismaRawExecutor, TOptions
  *   the outer transaction's actor. Run the inner work in a separate transaction (or explicitly
  *   update and restore `auditstream.actor` via `setConfigValue()` and `set_config(..., true)` on
  *   `tx`) if an inner step must be attributed to a different actor.
- * - **RDS Proxy note:** `set_config` pins connections on AWS RDS Proxy; keep the `auditstream()`
- *   SQL comments plugin as the default transport there.
+ * - **RDS Proxy note (not tested):** AWS documents that `set_config(..., true)` pins the session; keep
+ *   the `auditstream()` SQL comments plugin as the default transport there.
  * - **Outside a scope:** When `audit.current()` is `undefined`, `auditTransaction()` runs `fn`
  *   inside `prisma.$transaction` without issuing `set_config`.
  *

@@ -52,7 +52,7 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 
 ### Transaction fallback (`auditTransaction`)
 
-Use `auditTransaction()` when SQL comments are unavailable, such as under Prisma Accelerate or proxies that strip comments. It sets `auditstream.actor` with `set_config(..., true)` inside the transaction:
+Use `auditTransaction()` when SQL comments do not reach PostgreSQL, for example behind a proxy that strips them. It sets `auditstream.actor` with `set_config(..., true)` inside the transaction:
 
 ```ts
 import { audit } from "@auditstream/node";
@@ -93,9 +93,9 @@ Prisma 6 is not supported. Prisma 8 support follows its stable release. The `pri
 - **No `statementNameGenerator`:** Never configure `PrismaPg`'s optional `statementNameGenerator` alongside SQL comments; per-actor comments with named prepared statements grow caches unboundedly.
 - **Next.js `proxy`:** `AsyncLocalStorage` does not cross Next.js `proxy`. Pass actor data through headers, cookies, rewrites, redirects, or URLs, and wrap handlers with `@auditstream/node/next`.
 - **Background jobs:** Code running outside a request has no active actor. Open a scope with a `service` or `system` actor.
-- **Prisma Accelerate:** Comment plugins do not receive the SQL under Accelerate. Use `auditTransaction()` there instead.
+- **Prisma Accelerate (not tested):** [Prisma documents](https://www.prisma.io/docs/orm/prisma-client/observability-and-logging/sql-comments) that comment plugins do not receive the SQL there, and does not say whether comments reach the database. `auditTransaction()` does not depend on comments. Accelerate [retires on December 1, 2026](https://www.prisma.io/docs/accelerate) for databases outside Prisma Postgres.
 - **Nested `audit.as()` inside `auditTransaction()`:** `auditTransaction()` captures the active actor once at transaction entry and sets transaction-local `set_config('auditstream.actor', $1, true)`. Because `set_config` takes precedence over SQL comments (`spec/transport.md`), nested `audit.as(innerActor, ...)` calls inside `fn(tx)` still attribute writes on `tx` to the outer actor; use a separate transaction (or explicitly update and restore `auditstream.actor` via `setConfigValue()` and `set_config(..., true)` on `tx`) when an inner step needs a different actor.
-- **AWS RDS Proxy:** Trailing comments are the default transport because `set_config(..., true)` pins RDS Proxy sessions.
+- **AWS RDS Proxy (not tested):** [AWS documents](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy-pinning.html) that `set_config(..., true)` pins the session and names no rule about comments for PostgreSQL, so trailing comments are the default transport. A statement over 16 KB pins the session in any case. `auditTransaction()` uses `set_config(..., true)`.
 
 ## Links
 

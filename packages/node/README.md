@@ -305,7 +305,8 @@ export const GET = withAppAudit(async () => new Response("public"), { required: 
 - **Unawaited lazy queries:** Always await ORM queries inside `audit.as()`, which awaits its callback before exiting the scope.
 - **Next.js `proxy`:** `proxy` cannot carry `AsyncLocalStorage` into Route Handlers or Server Actions; wrap handlers with `withAudit()` or `auditAction()`.
 - **Background jobs:** Work outside a request has no ambient scope; open a fresh `audit.as()` scope with a `service` or `system` actor.
-- **AWS RDS Proxy & Prisma Accelerate:** Trailing SQL comments are the default because `set_config(..., true)` pins RDS Proxy sessions. Use `auditTransaction()` from `@auditstream/prisma` under Prisma Accelerate.
+- **AWS RDS Proxy (not tested):** [AWS documents](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy-pinning.html) that `set_config(..., true)` pins the session and names no rule about comments for PostgreSQL, so trailing comments are the default transport. A statement over 16 KB pins the session in any case.
+- **Prisma Accelerate (not tested):** [Prisma documents](https://www.prisma.io/docs/orm/prisma-client/observability-and-logging/sql-comments) that comment plugins do not receive the SQL there, and does not say whether comments reach the database. `auditTransaction()` from `@auditstream/prisma` does not depend on comments. Accelerate [retires on December 1, 2026](https://www.prisma.io/docs/accelerate) for databases outside Prisma Postgres.
 
 ## Links
 
