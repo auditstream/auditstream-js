@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import pg from "pg";
 import {
@@ -231,6 +232,17 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       });
       await cleanupClient.connect();
       try {
+        // pool.end() of pg resolves before its last connections are closed. Terminating one of them
+        // then raises an error in the test process that nothing handles.
+        for (const deadline = Date.now() + 1_000; Date.now() < deadline; await delay(20)) {
+          const { rowCount } = await cleanupClient.query(
+            "SELECT FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() LIMIT 1",
+            [database],
+          );
+          if (rowCount === 0) {
+            break;
+          }
+        }
         await cleanupClient.query(
           "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
           [database],

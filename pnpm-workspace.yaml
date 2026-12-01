@@ -11,6 +11,8 @@ overrides:
   "glob": "^14.0.2"
   # GHSA-g3hv-75wg-m249 (Medium, CWE-405): DoS via globparts amplification in minimatch <11.0.1 via @microsoft/api-extractor and glob.
   "minimatch": "^11.0.1"
+  # GHSA-ghv9-86vm-4v8m (Critical, CVSS 9.2): command injection on Windows in cross-spawn <7.1.0 via prisma -> @prisma/dev -> foreground-child.
+  "cross-spawn": "^7.1.0"
   # Express 4.21 is installed for tests only and pins dependencies with advisories.
   # GHSA-27r3-jxmh-p828 (High) and GHSA-v422-hmwv-36x6 in body-parser <1.20.9.
   "express@4.21.2>body-parser": "^1.20.9"

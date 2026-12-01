@@ -563,12 +563,17 @@ describe("@auditstream/prisma on real engine-generated migrations", () => {
         ids.map((id, idx) => {
           if (idx % 2 === 0) {
             return audit.as(user(`leak_tx_${id}`), async () => {
-              await auditTransaction(prisma, async (tx) => {
-                await tx.invoice.update({
-                  where: { id },
-                  data: { status: `tx_${id}` },
-                });
-              });
+              // 200 transactions wait for 6 connections, longer than Prisma's default on a busy machine.
+              await auditTransaction(
+                prisma,
+                async (tx) => {
+                  await tx.invoice.update({
+                    where: { id },
+                    data: { status: `tx_${id}` },
+                  });
+                },
+                { maxWait: 60_000, timeout: 60_000 },
+              );
             });
           }
           return prisma.invoice.update({
