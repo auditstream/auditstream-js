@@ -352,4 +352,49 @@ describe("@auditstream/node/hono", () => {
     expect(jwtRes.status).toBe(200);
     expect(await jwtRes.json()).toEqual({ actor: { type: "user", id: "usr_jwt_1" } });
   });
+
+  it("denies the request when required is set and no actor was resolved", async () => {
+    const handlerSpy = vi.fn();
+    const errors: Error[] = [];
+    const app = new Hono();
+    app.onError((err, c) => {
+      errors.push(err);
+      return c.text("denied", 401);
+    });
+    const resolve = (id: string | undefined): Actor | undefined =>
+      id === undefined ? undefined : { type: "user", id };
+    app.use("/sync", auditstream({ required: true, actor: (c) => resolve(c.req.header("x-id")) }));
+    app.use(
+      "/async",
+      auditstream({ required: true, actor: async (c) => resolve(c.req.header("x-id")) }),
+    );
+    app.use("/open", auditstream({ required: false, actor: (c) => resolve(c.req.header("x-id")) }));
+    app.use(
+      "/default",
+      auditstream({ required: undefined, actor: (c) => resolve(c.req.header("x-id")) }),
+    );
+    app.get("/:path", (c) => {
+      handlerSpy();
+      return c.text(audit.current()?.actor.id ?? "no scope");
+    });
+
+    for (const path of ["/sync", "/async"]) {
+      const denied = await audit.as({ type: "system", id: "outer" }, () => app.request(path));
+      expect(denied.status).toBe(401);
+      expect(handlerSpy).not.toHaveBeenCalled();
+      const error = errors.pop();
+      expect(error).toBeInstanceOf(AuditstreamError);
+      expect((error as AuditstreamError).code).toBe("INVALID_ACTOR");
+    }
+    for (const [path, id, expected] of [
+      ["/sync", "usr_1", "usr_1"],
+      ["/async", "usr_2", "usr_2"],
+      ["/open", undefined, "no scope"],
+      ["/default", undefined, "no scope"],
+    ] as const) {
+      const res = await app.request(path, id === undefined ? {} : { headers: { "x-id": id } });
+      expect([path, res.status, await res.text()]).toEqual([path, 200, expected]);
+    }
+    expect(errors).toEqual([]);
+  });
 });

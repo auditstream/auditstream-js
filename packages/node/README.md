@@ -127,6 +127,8 @@ export async function loadInvoiceActivity() {
 
 ### Framework integrations
 
+**Protected routes:** set `required: true` in Express, Hono, `withAudit()` or `auditAction()` to deny a request whose `actor` resolves to `undefined`, for example because the middleware is mounted before authentication. The route does not run; your error handler receives an `AuditstreamError` with the code `INVALID_ACTOR`, which you map to `401`. Without it, such a request runs with no actor and its writes are recorded with `actor = NULL`.
+
 > **Security:** Always resolve `actor.id` and `actor.tenant` from a verified session, signed cookie, or validated JWT — never directly from unverified client headers. If a reverse proxy or Next.js `proxy` forwards identity in a header, it must strip or overwrite that header on every incoming request.
 
 #### Express (`@auditstream/node/express`)
@@ -161,7 +163,7 @@ Always validate and bound client-supplied headers such as `x-request-id` (and op
 
 Resolvers also receive `res`. If your auth middleware stores the identity in `res.locals`, pass a second type parameter: `auditstream<Request, AuthLocals>({ actor: (_req, res) => ... })`.
 
-**Denying a request:** the resolver names the actor; it does not replace your auth middleware. To stop a request, throw or reject: the error goes to your Express error handler and the route does not run. A resolver may also answer with a complete response, such as `res.status(401).json(...)`. A response that finishes later (`res.render()` with an asynchronous engine, `res.sendFile()`, a stream) is not detected, and the route runs. An error thrown after a response still reaches the error handler, so check `res.headersSent` there. Returning `undefined` runs the route with no actor.
+**Denying a request:** the resolver names the actor; it does not replace your auth middleware. To stop a request, throw or reject: the error goes to your Express error handler and the route does not run. A resolver may also answer with a complete response, such as `res.status(401).json(...)`. A response that finishes later (`res.render()` with an asynchronous engine, `res.sendFile()`, a stream) is not detected, and the route runs. An error thrown after a response still reaches the error handler, so check `res.headersSent` there. Returning `undefined` runs the route with no actor, or denies the request with `required: true`.
 
 #### Hono (`@auditstream/node/hono`)
 

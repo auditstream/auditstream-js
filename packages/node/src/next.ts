@@ -1,4 +1,4 @@
-import { type Actor, type AuditContext, audit } from "./context.js";
+import { type Actor, type AuditContext, audit, missingActorError } from "./context.js";
 
 export type { Actor, ActorType, AuditContext, NestedActor } from "./context.js";
 
@@ -15,7 +15,8 @@ export interface NextAuditOptions<TRequest extends Request = Request> {
   /**
    * Resolves the actor for the incoming request.
    *
-   * Return `undefined` to execute the Route Handler with no active Auditstream scope.
+   * Return `undefined` to execute the Route Handler with no active Auditstream scope, or to
+   * deny the request when `required` is set.
    */
   readonly actor: (request: TRequest) => Actor | undefined | PromiseLike<Actor | undefined>;
 
@@ -26,6 +27,12 @@ export interface NextAuditOptions<TRequest extends Request = Request> {
   readonly context?: (
     request: TRequest,
   ) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+
+  /**
+   * Denies the request when `actor` resolves to `undefined`, instead of running it with no
+   * actor: the wrapped handler rejects with an `AuditstreamError` (`INVALID_ACTOR`). Defaults to `false`.
+   */
+  readonly required?: boolean | undefined;
 }
 
 /**
@@ -39,7 +46,8 @@ export interface NextActionAuditOptions<TArgs extends readonly unknown[] = reado
   /**
    * Resolves the actor for the Server Action invocation.
    *
-   * Return `undefined` to execute the action with no active Auditstream scope.
+   * Return `undefined` to execute the action with no active Auditstream scope, or to deny the
+   * call when `required` is set.
    */
   readonly actor: (...args: TArgs) => Actor | undefined | PromiseLike<Actor | undefined>;
 
@@ -50,6 +58,12 @@ export interface NextActionAuditOptions<TArgs extends readonly unknown[] = reado
   readonly context?: (
     ...args: TArgs
   ) => AuditContext | undefined | PromiseLike<AuditContext | undefined>;
+
+  /**
+   * Denies the call when `actor` resolves to `undefined`, instead of running it with no
+   * actor: the wrapped action rejects with an `AuditstreamError` (`INVALID_ACTOR`). Defaults to `false`.
+   */
+  readonly required?: boolean | undefined;
 }
 
 /**
@@ -77,6 +91,9 @@ export function withAudit<
   return async (request: TRequest, ...args: TArgs): Promise<Awaited<TResult>> => {
     const actor = await options.actor(request);
     if (actor === undefined) {
+      if (options.required) {
+        throw missingActorError();
+      }
       return await handler(request, ...args);
     }
 
@@ -109,6 +126,9 @@ export function auditAction<TArgs extends readonly unknown[], TResult>(
   return async (...args: TArgs): Promise<Awaited<TResult>> => {
     const actor = await options.actor(...args);
     if (actor === undefined) {
+      if (options.required) {
+        throw missingActorError();
+      }
       return await action(...args);
     }
 
