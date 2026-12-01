@@ -4,7 +4,7 @@
 // biome-ignore assist/source/organizeImports: als-guard must evaluate before @auditstream/node constructs AsyncLocalStorage
 import { getAlsTrapCounts } from "../../../node/smoke/workers/als-guard.mjs";
 import { audit, decodeScope } from "@auditstream/node";
-import { auditstream, auditTransaction } from "@auditstream/prisma";
+import { auditstream, auditTransaction, wrapPrisma } from "@auditstream/prisma";
 import { neonConfig } from "@neondatabase/serverless";
 import { PrismaNeonHttp } from "@prisma/adapter-neon";
 import { PrismaClient } from "./generated/client.ts";
@@ -34,10 +34,12 @@ neonConfig.fetchFunction = async (_url, init) => {
 };
 
 function createClient() {
-  return new PrismaClient({
-    adapter: new PrismaNeonHttp(URL, {}),
-    comments: [auditstream()],
-  });
+  return wrapPrisma(
+    new PrismaClient({
+      adapter: new PrismaNeonHttp(URL, {}),
+      comments: [auditstream()],
+    }),
+  );
 }
 
 async function setConfigStatements(fn) {
