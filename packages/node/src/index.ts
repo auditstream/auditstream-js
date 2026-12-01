@@ -9,6 +9,8 @@ import {
   audit as contextAudit,
   MAX_PAYLOAD_BYTES,
   type NestedActor,
+  type SafeRequestIdOptions,
+  safeRequestId,
 } from "./context.js";
 import {
   type AuditHistoryExecutor,
@@ -145,5 +147,7 @@ export {
   MAX_QUERY_OPS,
   type NestedActor,
   parseExportRecord,
+  type SafeRequestIdOptions,
   SUPPORTED_SCHEMA_VERSION,
+  safeRequestId,
 };

@@ -76,8 +76,23 @@ export interface AuditScope {
  * Options accepted by {@link AuditNamespace.as}.
  */
 export interface AuditAsOptions {
-  /** Optional execution context attached to the actor scope. */
-  readonly context?: AuditContext;
+  /** Optional execution context attached to the actor scope. `undefined` is the same as omitting it. */
+  readonly context?: AuditContext | undefined;
+}
+
+/**
+ * Options accepted by {@link safeRequestId}.
+ */
+export interface SafeRequestIdOptions {
+  /** Maximum length in UTF-16 code units. Defaults to `64`. */
+  readonly maxLength?: number | undefined;
+  /**
+   * Pattern that the whole value must match. Defaults to `/[A-Za-z0-9._-]+/`.
+   *
+   * The `g`, `m` and `y` flags are ignored. The pattern runs on client input of at most
+   * `maxLength` characters, so avoid patterns that backtrack exponentially.
+   */
+  readonly pattern?: RegExp | undefined;
 }
 
 /**
@@ -523,13 +538,51 @@ function validateActor(raw: unknown): Actor {
   return Object.freeze(actor);
 }
 
-function validateContext(raw: unknown): AuditContext {
-  return Object.freeze(readValidatedKnownContext(raw)) as AuditContext;
+function validateContext(raw: unknown): AuditContext | undefined {
+  const known = readValidatedKnownContext(raw);
+  return Object.keys(known).length === 0 ? undefined : (Object.freeze(known) as AuditContext);
 }
 
 function isInvalidTextString(value: string): boolean {
   // In Unicode mode a valid surrogate pair is one code point outside this range.
   return value.includes("\0") || /[\uD800-\uDFFF]/u.test(value);
+}
+
+const DEFAULT_REQUEST_ID_MAX_LENGTH = 64;
+const DEFAULT_REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+function matchesWhole(value: string, pattern: RegExp): boolean {
+  // A copy without `g` and `y` has no `lastIndex` state, and without `m` the anchors mean the whole value.
+  return new RegExp(`^(?:${pattern.source})$`, pattern.flags.replace(/[gmy]/g, "")).test(value);
+}
+
+/**
+ * Returns `value` when it is safe to use as `context.requestId`, or `undefined` when it is
+ * missing, empty, too long or does not match the pattern. Never truncates.
+ *
+ * Use it on client-supplied headers such as `x-request-id`, whose value could otherwise make
+ * `audit.as()` fail with `INVALID_CONTEXT` or `PAYLOAD_TOO_LARGE`. It reads only `value`.
+ *
+ * By default a value has 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Text
+ * with NUL or unpaired surrogates is dropped whatever the options.
+ */
+export function safeRequestId(
+  value: string | null | undefined,
+  options?: SafeRequestIdOptions,
+): string | undefined {
+  if (typeof value !== "string" || value.length === 0) {
+    return undefined;
+  }
+  const maxLength = options?.maxLength ?? DEFAULT_REQUEST_ID_MAX_LENGTH;
+  // Written so that a NaN limit drops every value.
+  if (!(value.length <= maxLength)) {
+    return undefined;
+  }
+  const pattern = options?.pattern;
+  if (pattern === undefined) {
+    return DEFAULT_REQUEST_ID_PATTERN.test(value) ? value : undefined;
+  }
+  return !isInvalidTextString(value) && matchesWhole(value, pattern) ? value : undefined;
 }
 
 /**
@@ -645,10 +698,12 @@ export function serializeScopeParts(
   actorExtras?: object,
 ): CachedScopePayload {
   const knownJson = stringifyJsonObjectSafe(knownActor, "actor", "INVALID_ACTOR");
-  const contextJson =
+  const rawContextJson =
     context === undefined
       ? undefined
       : stringifyJsonObjectSafe(context, "context", "INVALID_CONTEXT");
+  // A context without populated keys is omitted, as if it were not supplied.
+  const contextJson = rawContextJson === "{}" ? undefined : rawContextJson;
   const extrasJson =
     actorExtras === undefined
       ? undefined

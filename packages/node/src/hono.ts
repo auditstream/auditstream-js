@@ -76,7 +76,7 @@ export function auditstream<
       async () => {
         await next();
       },
-      context === undefined ? undefined : { context },
+      { context },
     );
   };
 }

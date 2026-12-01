@@ -125,7 +125,7 @@ export function auditstream<
         () => {
           next();
         },
-        context === undefined ? undefined : { context },
+        { context },
       );
     };
 

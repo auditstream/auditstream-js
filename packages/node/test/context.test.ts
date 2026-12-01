@@ -9,8 +9,11 @@ import {
   type AuditScope,
   AuditstreamError,
   audit,
+  encodeScope,
   MAX_PAYLOAD_BYTES,
   type NestedActor,
+  safeRequestId,
+  setConfigValue,
 } from "../src/index.js";
 
 class Semaphore {
@@ -487,5 +490,126 @@ describe("AsyncLocalStorage runtime portability guard", () => {
     }
 
     expect(violations).toEqual([]);
+  });
+});
+
+describe("safeRequestId()", () => {
+  it("returns a valid request ID unchanged", () => {
+    for (const value of ["a", "req_1", "A.b-C_9", "0", "x".repeat(64), crypto.randomUUID()]) {
+      expect(safeRequestId(value)).toBe(value);
+    }
+  });
+
+  it("drops missing, oversized and malformed values without truncating", () => {
+    for (const value of [
+      null,
+      undefined,
+      "",
+      "x".repeat(65),
+      "two ids",
+      "a, b",
+      " a",
+      "a\n",
+      "\na",
+      "a\r\nb",
+      "a\t",
+      "a\0b",
+      "\u007f",
+      "é",
+      "😀",
+      "\ud83d",
+      "a\ude00",
+      "１",
+      "a/b",
+      "a'b",
+      "*/",
+    ]) {
+      expect([value, safeRequestId(value)]).toEqual([value, undefined]);
+    }
+    // Untyped callers: Node.js header values may be arrays.
+    for (const value of [["a"], 7, {}, true]) {
+      expect(safeRequestId(value as unknown as string)).toBeUndefined();
+    }
+  });
+
+  it("applies a custom maxLength", () => {
+    expect(safeRequestId("x".repeat(65), { maxLength: 128 })).toBe("x".repeat(65));
+    expect(safeRequestId("x".repeat(129), { maxLength: 128 })).toBeUndefined();
+    expect(safeRequestId("abcd", { maxLength: 3 })).toBeUndefined();
+    expect(safeRequestId("a b", { maxLength: 3 })).toBeUndefined();
+    expect(safeRequestId("x".repeat(64), { maxLength: undefined })).toBe("x".repeat(64));
+    expect(safeRequestId("x".repeat(65), { maxLength: undefined })).toBeUndefined();
+    for (const maxLength of [0, -1, Number.NaN]) {
+      expect(safeRequestId("a", { maxLength })).toBeUndefined();
+    }
+  });
+
+  it("requires the whole value to match a custom pattern, whatever its flags", () => {
+    expect(safeRequestId("a:b", { pattern: /[a-z:]+/ })).toBe("a:b");
+    expect(safeRequestId("a:b!", { pattern: /[a-z:]+/ })).toBeUndefined();
+    expect(safeRequestId("!a:b", { pattern: /[a-z:]+/ })).toBeUndefined();
+    expect(safeRequestId("ab", { pattern: /a|ab/ })).toBe("ab");
+    expect(safeRequestId("xb", { pattern: /^a|b$/ })).toBeUndefined();
+    expect(safeRequestId("AB", { pattern: /[a-z]+/i })).toBe("AB");
+    expect(safeRequestId("é", { pattern: /\p{L}+/u })).toBe("é");
+    expect(safeRequestId("x".repeat(65), { pattern: /x+/ })).toBeUndefined();
+    expect(safeRequestId("a", { pattern: undefined })).toBe("a");
+    for (const pattern of [/[a-z]+/g, /[a-z]+/y, /^[a-z]+$/gm]) {
+      expect([1, 2, 3].map(() => safeRequestId("abc", { pattern }))).toEqual(["abc", "abc", "abc"]);
+      expect(safeRequestId("abc\n<", { pattern })).toBeUndefined();
+      expect(pattern.lastIndex).toBe(0);
+    }
+    for (const value of ["a\0b", "\ud83d", "a\ude00b"]) {
+      expect(safeRequestId(value, { pattern: /.*/su })).toBeUndefined();
+    }
+    // Short enough to pass, so audit.as() accepts it.
+    expect(safeRequestId("😀", { pattern: /.*/su })).toBe("😀");
+  });
+
+  it("returns values that audit.as() accepts", async () => {
+    const requestId = safeRequestId("x".repeat(64)) as string;
+    const scope = await audit.as({ type: "user", id: "usr_1" }, () => audit.current(), {
+      context: { requestId },
+    });
+    expect(scope?.context).toEqual({ requestId });
+  });
+});
+
+describe("empty context", () => {
+  const actor: Actor = { type: "user", id: "usr_1" };
+  const empty = [
+    undefined,
+    {},
+    { requestId: undefined },
+    { requestId: undefined, source: undefined, ip: undefined, userAgent: undefined },
+  ] as readonly (AuditContext | undefined)[];
+
+  it("is omitted from the scope and the transport payload", async () => {
+    const plain = encodeScope({ actor });
+    for (const context of empty) {
+      const seen = await audit.as(
+        actor,
+        () => [audit.current(), setConfigValue(audit.current() as AuditScope)],
+        { context },
+      );
+      expect(seen).toEqual([{ actor }, '{"type":"user","id":"usr_1"}']);
+      expect(Object.keys(seen[0] as AuditScope)).toEqual(["actor"]);
+      expect(encodeScope({ actor, context } as AuditScope)).toBe(plain);
+    }
+    expect(await audit.as(actor, () => audit.current(), { context: undefined })).toEqual({ actor });
+  });
+
+  it("keeps populated and extension keys and still rejects invalid values", async () => {
+    const context = { requestId: undefined, source: "api" } as unknown as AuditContext;
+    expect(
+      await audit.as(actor, () => setConfigValue(audit.current() as AuditScope), { context }),
+    ).toBe('{"type":"user","id":"usr_1","context":{"source":"api"}}');
+    const extended = { actor, context: { region: "eu" } } as unknown as AuditScope;
+    expect(setConfigValue(extended)).toBe('{"type":"user","id":"usr_1","context":{"region":"eu"}}');
+    for (const bad of [null, [], "", 0, { requestId: null }, { requestId: "" }]) {
+      await expect(
+        audit.as(actor, () => undefined, { context: bad as unknown as AuditContext }),
+      ).rejects.toMatchObject({ code: "INVALID_CONTEXT" });
+    }
   });
 });

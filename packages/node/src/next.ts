@@ -98,11 +98,7 @@ export function withAudit<
     }
 
     const context = options.context ? await options.context(request) : undefined;
-    return await audit.as(
-      actor,
-      () => handler(request, ...args),
-      context === undefined ? undefined : { context },
-    );
+    return await audit.as(actor, () => handler(request, ...args), { context });
   };
 }
 
@@ -133,11 +129,7 @@ export function auditAction<TArgs extends readonly unknown[], TResult>(
     }
 
     const context = options.context ? await options.context(...args) : undefined;
-    return await audit.as(
-      actor,
-      () => action(...args),
-      context === undefined ? undefined : { context },
-    );
+    return await audit.as(actor, () => action(...args), { context });
   };
 }
 
