@@ -165,3 +165,6 @@ packages/prisma/test/integration/generated/
 
 # Prisma client of the Cloudflare Workers smoke test
 packages/prisma/smoke/workers/generated/
+
+# Prisma client of the database smoke test
+packages/prisma/smoke/database/generated/

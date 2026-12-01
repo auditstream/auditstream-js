@@ -296,7 +296,7 @@ export const GET = withAppAudit(async () => new Response("public"), { required: 
 | Prisma | `@prisma/client` `7.1` or newer within `7.x` (via `@auditstream/prisma`) |
 | Drizzle | `0.45` and `1.x` (via `@auditstream/drizzle`) |
 | Kysely, TypeORM, Knex | With a wrapped `pg.Pool`; CI tests Kysely `0.28.20` and `0.29.9`, TypeORM `0.3.31` and `1.1.3`, and Knex `3.3.0` (the oldest that works) |
-| Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (tested in CI with workerd except `/express`; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |
+| Runtimes | Node.js (reference), Bun and Deno (CI imports every entry point and writes to PostgreSQL through `pg` and `postgres.js`), Cloudflare Workers (tested in CI with workerd except `/express`; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |
 
 `@auditstream/node` is ESM-only and uses `AsyncLocalStorage.run()` exclusively so all adapters share one scope.
 

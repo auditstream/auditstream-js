@@ -256,6 +256,20 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -273,6 +287,15 @@ jobs:
         run: bun scripts/smoke-runtimes.mjs
       - name: Smoke test Deno
         run: deno run --allow-read --allow-env scripts/smoke-runtimes.mjs
+      - name: Generate the Prisma client
+        run: pnpm smoke:generate
+      - name: Write through every adapter to PostgreSQL on Node.js, Bun and Deno
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: |
+          node scripts/smoke-database.mjs
+          bun scripts/smoke-database.mjs
+          deno run --allow-all scripts/smoke-database.mjs
       - name: Smoke test Cloudflare Workers (workerd)
         run: pnpm test:workers
 
