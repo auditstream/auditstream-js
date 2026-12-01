@@ -582,7 +582,7 @@ describe("empty context", () => {
     {},
     { requestId: undefined },
     { requestId: undefined, source: undefined, ip: undefined, userAgent: undefined },
-  ] as readonly (AuditContext | undefined)[];
+  ] satisfies readonly (AuditContext | undefined)[];
 
   it("is omitted from the scope and the transport payload", async () => {
     const plain = encodeScope({ actor });
@@ -594,13 +594,13 @@ describe("empty context", () => {
       );
       expect(seen).toEqual([{ actor }, '{"type":"user","id":"usr_1"}']);
       expect(Object.keys(seen[0] as AuditScope)).toEqual(["actor"]);
-      expect(encodeScope({ actor, context } as AuditScope)).toBe(plain);
+      expect(encodeScope({ actor, context })).toBe(plain);
     }
     expect(await audit.as(actor, () => audit.current(), { context: undefined })).toEqual({ actor });
   });
 
   it("keeps populated and extension keys and still rejects invalid values", async () => {
-    const context = { requestId: undefined, source: "api" } as unknown as AuditContext;
+    const context: AuditContext = { requestId: undefined, source: "api" };
     expect(
       await audit.as(actor, () => setConfigValue(audit.current() as AuditScope), { context }),
     ).toBe('{"type":"user","id":"usr_1","context":{"source":"api"}}');
@@ -611,5 +611,63 @@ describe("empty context", () => {
         audit.as(actor, () => undefined, { context: bad as unknown as AuditContext }),
       ).rejects.toMatchObject({ code: "INVALID_CONTEXT" });
     }
+  });
+});
+
+describe("optional fields set to undefined", () => {
+  const widened: Actor = {
+    type: "ai_agent",
+    id: "agent_1",
+    onBehalfOf: { type: "user", id: "usr_1", tenant: undefined },
+    tenant: undefined,
+  };
+  const omitted: Actor = {
+    type: "ai_agent",
+    id: "agent_1",
+    onBehalfOf: { type: "user", id: "usr_1" },
+  };
+
+  it("are the same as omitted ones in the scope and the transport payload", async () => {
+    for (const [actor, same] of [
+      [widened, omitted],
+      [
+        { type: "user", id: "usr_1", onBehalfOf: undefined, tenant: undefined },
+        { type: "user", id: "usr_1" },
+      ],
+    ] satisfies readonly (readonly [Actor, Actor])[]) {
+      const scope = await audit.as(actor, () => audit.current());
+      expect(JSON.stringify(scope)).toBe(JSON.stringify({ actor: same }));
+      expect(Object.keys(scope?.actor ?? {}).sort()).toEqual(Object.keys(same).sort());
+      expect(Object.keys(scope?.actor.onBehalfOf ?? {})).toEqual(
+        Object.keys(same.onBehalfOf ?? {}),
+      );
+      const given: AuditScope = { actor, context: undefined };
+      expect(encodeScope(given)).toBe(encodeScope({ actor: same }));
+      expect(setConfigValue(given)).toBe(setConfigValue(scope as AuditScope));
+    }
+  });
+
+  it("still reject an empty string and a second level of onBehalfOf", async () => {
+    const fn = vi.fn();
+    const deep = {
+      type: "ai_agent",
+      id: "agent_1",
+      // @ts-expect-error A nested actor cannot carry onBehalfOf.
+      onBehalfOf: { type: "user", id: "usr_1", onBehalfOf: { type: "user", id: "usr_2" } },
+    } satisfies Actor;
+    const explicit = {
+      type: "ai_agent",
+      id: "agent_1",
+      // @ts-expect-error Not even as an explicit undefined.
+      onBehalfOf: { type: "user", id: "usr_1", onBehalfOf: undefined },
+    } satisfies Actor;
+    expect(explicit.onBehalfOf.onBehalfOf).toBeUndefined();
+    await expect(audit.as(deep as unknown as Actor, fn)).rejects.toMatchObject({
+      code: "INVALID_ACTOR",
+    });
+    await expect(audit.as({ ...widened, tenant: "" }, fn)).rejects.toMatchObject({
+      code: "INVALID_ACTOR",
+    });
+    expect(fn).not.toHaveBeenCalled();
   });
 });

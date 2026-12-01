@@ -1,4 +1,4 @@
-import type { Actor, AuditContext } from "@auditstream/node";
+import { type Actor, type AuditContext, safeRequestId } from "@auditstream/node";
 
 /**
  * Maximum serialized JSON UTF-8 byte length (excluding surrounding quotes) accepted for each
@@ -47,8 +47,7 @@ export function resolveDemoActor(headers: Headers): Actor | undefined {
   if (!userId) {
     return undefined;
   }
-  const tenant = resolveDemoTenant(headers);
-  return tenant ? { type: "user", id: userId, tenant } : { type: "user", id: userId };
+  return { type: "user", id: userId, tenant: resolveDemoTenant(headers) };
 }
 
 /**
@@ -71,6 +70,5 @@ export function resolveDemoTenant(headers: Headers): string | undefined {
  * Resolves optional execution context from request headers.
  */
 export function resolveAuditContext(headers: Headers, source: string): AuditContext {
-  const requestId = headers.get("x-request-id");
-  return requestId && /^[A-Za-z0-9._-]{1,64}$/.test(requestId) ? { requestId, source } : { source };
+  return { requestId: safeRequestId(headers.get("x-request-id")), source };
 }

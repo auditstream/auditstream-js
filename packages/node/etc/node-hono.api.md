@@ -11,8 +11,8 @@ import { MiddlewareHandler } from 'hono';
 // @public
 export interface Actor {
     readonly id: string;
-    readonly onBehalfOf?: NestedActor;
-    readonly tenant?: string;
+    readonly onBehalfOf?: NestedActor | undefined;
+    readonly tenant?: string | undefined;
     readonly type: ActorType;
 }
 
@@ -21,10 +21,10 @@ export type ActorType = "user" | "api_key" | "ai_agent" | "service" | "system";
 
 // @public
 export interface AuditContext {
-    readonly ip?: string;
-    readonly requestId?: string;
-    readonly source?: string;
-    readonly userAgent?: string;
+    readonly ip?: string | undefined;
+    readonly requestId?: string | undefined;
+    readonly source?: string | undefined;
+    readonly userAgent?: string | undefined;
 }
 
 // @public
@@ -41,7 +41,7 @@ export interface HonoAuditOptions<E extends Env = any, EContext extends Env = E>
 export interface NestedActor {
     readonly id: string;
     readonly onBehalfOf?: never;
-    readonly tenant?: string;
+    readonly tenant?: string | undefined;
     readonly type: ActorType;
 }
 
