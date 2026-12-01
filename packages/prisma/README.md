@@ -83,7 +83,7 @@ await audit.as({ type: "user", id: "usr_42" }, () =>
 | Engine ([`auditstream` CLI](https://auditstream.dev/docs/getting-started/)) | `0.2.0` or newer within `0.2.x` (tested with `0.2.4`) |
 | PostgreSQL | `15` to `19` |
 | Prisma | `@prisma/client` `7.1` or newer within `7.x` (CI tests `7.1.0` and `7.10.1`) |
-| Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (`nodejs_als` flag or compatibility date `2026-08-04` or later; this adapter is not yet tested on Workers) |
+| Runtimes | Node.js (reference), Bun and Deno (tested in CI), Cloudflare Workers (tested in CI with workerd, on the Neon HTTP driver; needs the `nodejs_als` flag or compatibility date `2026-08-04` or later) |
 
 Prisma 6 is not supported. Prisma 8 support follows its stable release. The `prisma` CLI is never a peer dependency.
 
