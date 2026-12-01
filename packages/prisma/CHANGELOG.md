@@ -1,5 +1,13 @@
 # @auditstream/prisma
 
+## 0.7.1
+
+### Patch Changes
+
+- 5401f3a: Documentation: CI writes to PostgreSQL through the adapters on Bun and Deno, and the runtime rows say what it tests.
+- b2ad7a4: Documentation: the statements about AWS RDS Proxy and Prisma Accelerate say that they are not tested and link to their source.
+- 502196f: Documentation: the adapters are now tested on Cloudflare Workers, on the Neon HTTP driver.
+
 ## 0.7.0
 
 ### Minor Changes
