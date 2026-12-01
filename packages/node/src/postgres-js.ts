@@ -212,7 +212,7 @@ function wrapClient<TClient extends PostgresJsTransactionLike>(client: TClient):
 
 /**
  * Wraps a `postgres.js` (`postgres(...)`) client so every `unsafe()` statement carries the
- * active `audit.as()` actor as a trailing sqlcommenter tag per Auditstream Specification 0.2.0.
+ * active `audit.as()` actor as a trailing sqlcommenter tag per Auditstream Specification 0.2.
  *
  * Works with plain `postgres.js`, Drizzle, or any query builder executing through `sql.unsafe()`
  * without requiring any ORM peer dependency.

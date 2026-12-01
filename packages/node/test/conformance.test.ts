@@ -69,10 +69,7 @@ function splitActorAndContext(raw: Record<string, unknown>): {
 }
 
 /** Spec version this package targets; `conformance.json` pins its release. */
-const SPEC_VERSION = "0.2.0";
-
-/** The fixture files of spec-v0.2.0 still carry the first version in their `spec` field. */
-const FIXTURE_SPEC_FIELD = "0.1.0";
+const SPEC_VERSION = "0.2.1";
 
 describe(`Spec ${SPEC_VERSION} conformance fixtures`, () => {
   it("conformance directory is non-empty and matches every SHA-256 pinned in conformance.json", () => {
@@ -101,7 +98,7 @@ describe(`Spec ${SPEC_VERSION} conformance fixtures`, () => {
     const fixture = JSON.parse(
       readFileSync(join(CONFORMANCE_DIR, "transport/encode.json"), "utf8"),
     ) as { spec: string; cases: EncodeCase[] };
-    expect(fixture.spec).toBe(FIXTURE_SPEC_FIELD);
+    expect(fixture.spec).toBe(SPEC_VERSION);
     expect(fixture.cases.length).toBeGreaterThanOrEqual(10);
 
     const originalBuffer = globalThis.Buffer;
@@ -135,7 +132,7 @@ describe(`Spec ${SPEC_VERSION} conformance fixtures`, () => {
     const fixture = JSON.parse(
       readFileSync(join(CONFORMANCE_DIR, "transport/decode.json"), "utf8"),
     ) as { spec: string; cases: DecodeCase[] };
-    expect(fixture.spec).toBe(FIXTURE_SPEC_FIELD);
+    expect(fixture.spec).toBe(SPEC_VERSION);
     expect(fixture.cases.length).toBeGreaterThanOrEqual(10);
 
     const originalBuffer = globalThis.Buffer;

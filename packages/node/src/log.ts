@@ -1,7 +1,7 @@
 import { AuditstreamError, hasInvalidText } from "./context.js";
 
 /**
- * Maximum Unicode code point length of an application event `action` per Auditstream Specification 0.2.0.
+ * Maximum Unicode code point length of an application event `action` per Auditstream Specification 0.2.
  */
 export const MAX_ACTION_LENGTH: 64 = 64;
 
@@ -137,11 +137,11 @@ function buildLogValues(event: unknown): AuditLogValues {
 }
 
 /**
- * Validates `event` against Auditstream Specification 0.2.0 and executes
+ * Validates `event` against Auditstream Specification 0.2 and executes
  * `SELECT auditstream.log_event($1::text, $2::jsonb, $3::jsonb)` through `exec`
  * inside the caller's active `AsyncLocalStorage` actor scope.
  *
- * @throws {@link AuditstreamError} if `exec` is not a function or `event` violates Specification 0.2.0.
+ * @throws {@link AuditstreamError} if `exec` is not a function or `event` violates Specification 0.2.
  */
 export async function logEvent(exec: AuditLogExecutor, event: AuditLogEvent): Promise<void> {
   if (typeof exec !== "function") {

@@ -1,17 +1,17 @@
 {
-  "specVersion": "0.2.0",
+  "specVersion": "0.2.1",
   "repository": "auditstream/auditstream",
-  "tag": "spec-v0.2.0",
-  "asset": "auditstream-spec-0.2.0.tar.gz",
-  "tarballSha256": "15b27131e94c7a793e67c3406fcae0020a76bd34231dcfa40c9e8a9c080a50f6",
+  "tag": "spec-v0.2.1",
+  "asset": "auditstream-spec-0.2.1.tar.gz",
+  "tarballSha256": "f5b93fe5c2adb1f988ecce142e71fb499567db512760e8f9fe3e0e97c4f32d73",
   "files": {
-    "README.md": "9ddcf457bb14861f9a93ac5311bf7a37440aaa6a32db54d66cbb059497a74da3",
-    "capture/edge-tables.json": "8cd2f1810ae52d099864631997db37a99def18f8fad01bf1b82087e28d995499",
-    "capture/kit-t1-t9.json": "c4a24f0fe2e059dacf1373d13b5d8758c3c118d23d2bdd6730eff026d24dc812",
-    "fixture.schema.json": "6c4a7cb981c6272d5064fbdc52887b53033ac637725e498ec03e1eaa1fe77ab6",
-    "transport/active-scope.json": "e8cd63159e0aec941165cae125d14e4767685b3c2b5f95c5a809bd402db08086",
-    "transport/decode.json": "fc50d97960375b202efcd04acf71fa045e5a1ed850be1f0032448f8bdb11d3d3",
-    "transport/encode.json": "5bda263512872e8e728b00b4f29bbd093e1d6dd0ea6eee39de800e2b9a1a6228",
-    "transport/precedence.json": "50299b5d1c0b2d648403497907bc46d875f304b5e94dced8c451173859d02a28"
+    "README.md": "cd267258aa83b3ed4720980f4e7feb3d84c8e78c43b024a2f431934f58653460",
+    "capture/edge-tables.json": "ead89dee36aef97a6f43541549552f1472b0738fbad38313224fd4cd24775005",
+    "capture/kit-t1-t9.json": "08d388a5e36cf712387ae4f555454403523ac45d8bf5cad1833260f815d8227e",
+    "fixture.schema.json": "abb25865d189e488ae40e01a6f1c644d4f19549b2b96e9c3e8fbeb6685eda216",
+    "transport/active-scope.json": "ee2ab55b25fad94b31f6a2c8a15caf6065a3b365c1e712bc45ceee0eb986011d",
+    "transport/decode.json": "2d38088c9ba8136133258aaf16e36deca96a8976e26d94c80291a370f426fde6",
+    "transport/encode.json": "ae42214061738b1492f8f1fe747b9ba3d34ba2976aab0b775b62f037e8e10766",
+    "transport/precedence.json": "c9e699f9ba4ecd7c2b84c68134d18980d4da382039edd499d252859d61b5b44f"
   }
 }

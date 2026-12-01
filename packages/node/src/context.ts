@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * Allowed actor categories defined by Auditstream Specification 0.2.0.
+ * Allowed actor categories defined by Auditstream Specification 0.2.
  */
 export type ActorType = "user" | "api_key" | "ai_agent" | "service" | "system";
 
@@ -33,7 +33,7 @@ export interface NestedActor {
 }
 
 /**
- * Actor payload defined by Auditstream Specification 0.2.0.
+ * Actor payload defined by Auditstream Specification 0.2.
  *
  * In actors and contexts that you pass, an optional field set to `undefined` is the same as an
  * omitted one. An empty string is not: it raises `INVALID_ACTOR` or `INVALID_CONTEXT`.
@@ -110,7 +110,7 @@ export type AuditstreamErrorCode =
   | "INVALID_QUERY";
 
 /**
- * Error thrown by Auditstream when an actor or context payload violates Specification 0.2.0.
+ * Error thrown by Auditstream when an actor or context payload violates Specification 0.2.
  */
 export class AuditstreamError extends Error {
   /** Machine-readable error category. */
