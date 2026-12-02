@@ -574,6 +574,19 @@ export function validateQueryBase(
   return { schema, limit };
 }
 
+/**
+ * Condition that lets PostgreSQL find the events of one row through `changes_record_idx`, the
+ * lookup index the CLI creates (ADR-0008): a 64-bit hash of `record_id` seeded with the table
+ * name. Installations without the index run it as a plain filter. The `table_name` and
+ * `record_id` equalities next to it discard hash collisions.
+ */
+export function recordKey(tableParam: string, recordIdParam: string): string {
+  return (
+    "pg_catalog.jsonb_hash_extended(record_id, pg_catalog.hashtext(table_name)) = " +
+    `pg_catalog.jsonb_hash_extended(${recordIdParam}::jsonb, pg_catalog.hashtext(${tableParam}::text))`
+  );
+}
+
 /** Internal shared serializer for `query.recordId`. */
 export function serializeRecordIdJson(raw: unknown): string {
   if (!isPlainObject(raw)) {
@@ -647,7 +660,7 @@ export async function readHistory(
   const sql =
     `SELECT ${HISTORY_SELECT_COLUMNS} ` +
     `FROM "${schema}"."changes" ` +
-    `WHERE table_name = $1::text AND record_id = $2::jsonb ` +
+    `WHERE table_name = $1::text AND record_id = $2::jsonb AND ${recordKey("$1", "$2")} ` +
     `ORDER BY changes.occurred_at DESC, changes.id DESC ` +
     `LIMIT $3::int`;
 
