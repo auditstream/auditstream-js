@@ -8,6 +8,7 @@ import {
   type HistoryEntry,
   isPlainObject,
   type JsonObject,
+  recordKey,
   rowToHistoryEntry,
   serializeRecordIdJson,
   validateCalendarDate,
@@ -297,11 +298,15 @@ function buildPredicates(query: AuditQuery, values: AuditQueryValues): string[] 
       `schema_name = ${bind(validateFilterString(query.schemaName, "query.schemaName"))}::text`,
     );
   }
+  let tableParam: string | undefined;
   if (query.table !== undefined) {
-    predicates.push(`table_name = ${bind(validateFilterString(query.table, "query.table"))}::text`);
+    tableParam = bind(validateFilterString(query.table, "query.table"));
+    predicates.push(`table_name = ${tableParam}::text`);
   }
   if (query.recordId !== undefined) {
-    predicates.push(`record_id = ${bind(serializeRecordIdJson(query.recordId))}::jsonb`);
+    const recordIdParam = bind(serializeRecordIdJson(query.recordId));
+    predicates.push(`record_id = ${recordIdParam}::jsonb`);
+    if (tableParam !== undefined) predicates.push(recordKey(tableParam, recordIdParam));
   }
   if (query.actor !== undefined) {
     const p = bind(validateFilterString(query.actor, "query.actor"));

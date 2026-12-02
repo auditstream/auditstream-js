@@ -336,7 +336,11 @@ describe("audit.history()", () => {
       `pg_catalog.to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at`,
     );
     expect(calls[0]?.text).toContain('FROM "custom_audit_2"."changes"');
-    expect(calls[0]?.text).toContain("WHERE table_name = $1::text AND record_id = $2::jsonb");
+    expect(calls[0]?.text).toContain(
+      "WHERE table_name = $1::text AND record_id = $2::jsonb AND " +
+        "pg_catalog.jsonb_hash_extended(record_id, pg_catalog.hashtext(table_name)) = " +
+        "pg_catalog.jsonb_hash_extended($2::jsonb, pg_catalog.hashtext($1::text))",
+    );
     expect(calls[0]?.text).toContain(
       "ORDER BY changes.occurred_at DESC, changes.id DESC LIMIT $3::int",
     );

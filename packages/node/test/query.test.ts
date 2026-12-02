@@ -43,6 +43,24 @@ describe("audit.query() types and constants", () => {
 });
 
 describe("audit.query()", () => {
+  it("repeats the key of the record lookup index only when it knows the table", async () => {
+    const texts: string[] = [];
+    const exec: AuditQueryExecutor = (text) => {
+      texts.push(text);
+      return { rows: [] };
+    };
+    await audit.query(exec, { table: "invoice", recordId: { id: 7 } });
+    await audit.query(exec, { recordId: { id: 7 } });
+    await audit.query(exec, { table: "invoice", unbounded: true });
+
+    expect(texts[0]).toContain(
+      "pg_catalog.jsonb_hash_extended(record_id, pg_catalog.hashtext(table_name)) = " +
+        "pg_catalog.jsonb_hash_extended($2::jsonb, pg_catalog.hashtext($1::text))",
+    );
+    expect(texts[1]).not.toContain("jsonb_hash_extended");
+    expect(texts[2]).not.toContain("jsonb_hash_extended");
+  });
+
   it("builds parameterized SQL with microsecond to_char, starts_with, tenant/actor OR, and limit + 1", async () => {
     const calls: Array<{ text: string; values: AuditQueryValues }> = [];
     const exec: AuditQueryExecutor = (text, values) => {
@@ -76,6 +94,10 @@ describe("audit.query()", () => {
     expect(sql).toContain("schema_name = $1::text");
     expect(sql).toContain("table_name = $2::text");
     expect(sql).toContain("record_id = $3::jsonb");
+    expect(sql).toContain(
+      "pg_catalog.jsonb_hash_extended(record_id, pg_catalog.hashtext(table_name)) = " +
+        "pg_catalog.jsonb_hash_extended($3::jsonb, pg_catalog.hashtext($2::text))",
+    );
     expect(sql).toContain("(actor->>'id' = $4::text OR actor->'onBehalfOf'->>'id' = $4::text)");
     expect(sql).toContain(
       "(actor->>'tenant' = $5::text OR actor->'onBehalfOf'->>'tenant' = $5::text)",
