@@ -1,5 +1,5 @@
 import { audit } from "./context.js";
-import { isTagged, retagSql } from "./transport.js";
+import { mayCarryTag, retagSql } from "./transport.js";
 
 /** Subpath identifier exported by `@auditstream/node/postgres-js`. */
 export const SUBPATH: "@auditstream/node/postgres-js" = "@auditstream/node/postgres-js";
@@ -83,7 +83,7 @@ function createUnsafeWrapper(
     }
 
     const scope = audit.current();
-    if (scope === undefined && !isTagged(query)) {
+    if (scope === undefined && !mayCarryTag(query)) {
       return rawUnsafe.call(target, query, ...rest);
     }
 

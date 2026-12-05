@@ -741,11 +741,17 @@ function scanSqlTail(sql: string): SqlTailInfo {
   }
 
   const last = lastIsBlockComment ? trailingComments.at(-1) : undefined;
+  // Readers skip a final comment whose `/*` directly follows `*` (`RETURNING *` + comment): from the
+  // text alone, `*/*` may be the end of an earlier comment and the start of the next.
   const trailingBlockCommentBody =
-    last?.valid && isWithinTailWindow(sql, last.start)
+    last?.valid && !followsStar(sql, last.start) && isWithinTailWindow(sql, last.start)
       ? sql.slice(last.start + 2, last.end - 2)
       : null;
   return { endsInLineComment, endsInsideToken, trailingBlockCommentBody, trailingComments };
+}
+
+function followsStar(sql: string, start: number): boolean {
+  return start > 0 && sql.charCodeAt(start - 1) === 0x2a;
 }
 
 function endsWithBlockCommentClose(sql: string): boolean {
@@ -817,6 +823,18 @@ function mayEndWithCommentRun(sql: string): boolean {
   const lf = sql.indexOf("\n", dash);
   const cr = sql.indexOf("\r", dash);
   return (lf === -1 || lf >= end) && (cr === -1 || cr >= end);
+}
+
+/**
+ * Internal driver-wrapper helper: `true` when a reader may find a tag in `sql`, that is when the
+ * text ends with `*\/` (after SQL whitespace and `;`) and its tail holds `auditstream='`.
+ *
+ * Wider than {@link isTagged} on purpose: the database reader also reads a tag that ends the text
+ * inside a `--` comment, which {@link decodeScope} ignores. Outside a scope the wrappers use it to
+ * keep named and prepared statements off every text that may carry a tag.
+ */
+export function mayCarryTag(sql: string): boolean {
+  return endsWithBlockCommentClose(sql) && hasAuditstreamMarkerInTail(sql);
 }
 
 function extractTrailingCommentBody(sql: string): string | null {
@@ -1092,8 +1110,8 @@ export function setConfigValue(scope: AuditScope): string {
 
 /**
  * Returns `true` if `sql` already ends with a trailing sqlcommenter block comment (outside
- * strings and `--` line comments) containing a single valid `auditstream` actor payload
- * (with optional trailing ASCII whitespace or semicolons).
+ * strings and `--` line comments, and whose `/*` does not directly follow `*`) containing a single
+ * valid `auditstream` actor payload (with optional trailing ASCII whitespace or semicolons).
  */
 export function isTagged(sql: string): boolean {
   return decodeScope(sql).actorSource === "comment";
@@ -1137,7 +1155,8 @@ function openTokenError(): AuditstreamError {
  * - Defaults `scope` to `audit.current()`.
  * - Returns `sql` unchanged when no scope is active or when `sql` is already tagged (for any
  *   actor). The driver wrappers instead replace a tag that does not match the active scope.
- * - Never tags a statement twice; appends after any existing SQL comments.
+ * - Never tags a statement twice; appends after any existing SQL comments. A final comment whose
+ *   `/*` directly follows `*` is no tag (database readers skip it), so the tag goes after it.
  * - Throws {@link AuditstreamError} before building any SQL text when the scope is invalid
  *   or exceeds 512 UTF-8 bytes.
  * - Throws {@link AuditstreamError} (`INVALID_QUERY`) when `sql` ends inside a quoted string,
@@ -1383,7 +1402,11 @@ function decodeCommentBody(body: string): DecodedTransport {
  * extraction and validation rules in `spec/transport.md`.
  *
  * - Returns `{ actor: null, context: null, actorSource: null }` when no trailing comment
- *   or no `auditstream` key is present.
+ *   or no `auditstream` key is present, and when the final comment's `/*` directly follows `*`
+ *   (as in `RETURNING *` + comment), which database readers skip.
+ * - Ignores a tag inside a `--` comment that ends the text. The database reader, which only
+ *   looks at the last 4,096 characters, does read it; {@link tagSql} and the driver wrappers
+ *   append the scope's tag on a new line, so the real tag always comes last.
  * - Returns `{ actor: null, context: null, actorSource: "invalid" }` when an `auditstream`
  *   key is present but malformed, oversized (over 512 UTF-8 bytes or 683 chars), padded,
  *   invalid UTF-8, non-JSON, contains forbidden prototype keys, or violates the `spec/actor.md`

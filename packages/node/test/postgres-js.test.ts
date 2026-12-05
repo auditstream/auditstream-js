@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audit, decodeScope, isTagged, tagSql } from "../src/index.js";
+import { audit, decodeScope, encodeScope, isTagged, tagSql } from "../src/index.js";
 import {
   type PostgresJsLike,
   type PostgresJsTransactionLike,
@@ -716,5 +716,31 @@ describe("wrapPostgresJs() and SQL text that ends inside a token", () => {
     });
 
     expect(raw.calls.map((call) => call.query)).toEqual(open);
+  });
+});
+
+describe("wrapPostgresJs() outside a scope and text that a reader may read as tagged", () => {
+  it("disables prepared statements for a tag in a final `--` comment and for a tag right after `*`", async () => {
+    const raw = createFakePostgresJs();
+    const sql = wrapPostgresJs(raw);
+    const tag = `/*auditstream='${encodeScope({ actor: { type: "user", id: "usr_x" } })}'*/`;
+    const texts = [
+      // The database reader reads these tags; decodeScope() and isTagged() do not.
+      `SELECT 1 -- ${tag}`,
+      `SELECT 1 -- ${tag}\n`,
+      `UPDATE invoice SET status = 'x' RETURNING *${tag}`,
+      "SELECT 1 -- note",
+    ];
+
+    for (const text of texts) {
+      await sql.unsafe(text, [], { prepare: true });
+    }
+
+    expect(raw.calls.map((call) => [call.query, call.queryOptions])).toEqual([
+      [texts[0], { prepare: false }],
+      [texts[1], { prepare: false }],
+      [texts[2], { prepare: false }],
+      [texts[3], { prepare: true }],
+    ]);
   });
 });
