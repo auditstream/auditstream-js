@@ -1063,3 +1063,19 @@ describe("wrapPgPool()", () => {
     });
   });
 });
+
+describe("wrapPgPool() and SQL text that ends inside a token", () => {
+  it("sends the text untagged, so PostgreSQL rejects it instead of running the tag as SQL", async () => {
+    const pool = wrapPgPool(new FakeQueuingPool());
+    const open = ["SELECT 'abc", 'SELECT "abc', "SELECT $$abc", "SELECT 1 /* abc"];
+
+    await audit.as({ type: "user", id: "௾" }, async () => {
+      for (const text of open) {
+        await pool.query(text);
+        await pool.query({ text, name: "named" });
+      }
+    });
+
+    expect(pool.client.queries.map((q) => q.text)).toEqual(open.flatMap((text) => [text, text]));
+  });
+});

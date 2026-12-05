@@ -702,3 +702,19 @@ describe("wrapPostgresJs()", () => {
     expect(raw.calls).toHaveLength(0);
   });
 });
+
+describe("wrapPostgresJs() and SQL text that ends inside a token", () => {
+  it("sends the text untagged, so PostgreSQL rejects it instead of running the tag as SQL", async () => {
+    const raw = createFakePostgresJs();
+    const sql = wrapPostgresJs(raw);
+    const open = ["SELECT 'abc", 'SELECT "abc', "SELECT $$abc", "SELECT 1 /* abc"];
+
+    await audit.as({ type: "user", id: "௾" }, async () => {
+      for (const query of open) {
+        await sql.unsafe(query);
+      }
+    });
+
+    expect(raw.calls.map((call) => call.query)).toEqual(open);
+  });
+});

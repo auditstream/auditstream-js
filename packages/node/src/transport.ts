@@ -387,6 +387,12 @@ interface BlockCommentSpan {
 
 interface SqlTailInfo {
   readonly endsInLineComment: boolean;
+  /**
+   * The text ends inside a quoted string, escape string, quoted identifier, dollar-quoted string or
+   * block comment, which PostgreSQL rejects. A tag appended to it would not be a comment: its first
+   * `'` would close the open string and the rest would be read as SQL.
+   */
+  readonly endsInsideToken: boolean;
   readonly trailingBlockCommentBody: string | null;
   /** Block comments after the last SQL token (`--` comments may sit between them), in order. */
   readonly trailingComments: readonly BlockCommentSpan[];
@@ -460,11 +466,7 @@ function isSqlcommenterKeyChar(code: number): boolean {
 }
 
 function isLineCommentStart(sql: string, index: number): boolean {
-  return codeAt(sql, index) === 0x2d && codeAt(sql, index + 1) === 0x2d;
-}
-
-function isBlockCommentStart(sql: string, index: number): boolean {
-  return codeAt(sql, index) === 0x2f && codeAt(sql, index + 1) === 0x2a;
+  return sql.charCodeAt(index) === 0x2d && sql.charCodeAt(index + 1) === 0x2d;
 }
 
 function matchDollarQuoteTag(sql: string, start: number): string | null {
@@ -485,21 +487,24 @@ function matchDollarQuoteTag(sql: string, start: number): string | null {
   return codeAt(sql, j) === 0x24 ? sql.slice(start, j + 1) : null;
 }
 
+/** Index returned by the token scanners for a string or quote that the text never closes. */
+const UNTERMINATED = -1;
+
+/** Returns the index after the closing quote, or `UNTERMINATED` when the text ends first. */
 function skipQuotedToken(sql: string, start: number, quoteCode: number): number {
-  const len = sql.length;
+  const quote = quoteCode === 0x27 ? "'" : '"';
   let i = start + 1;
-  while (i < len) {
-    if (codeAt(sql, i) !== quoteCode) {
-      i += 1;
-      continue;
+  for (;;) {
+    const close = sql.indexOf(quote, i);
+    if (close === -1) {
+      return UNTERMINATED;
     }
-    if (codeAt(sql, i + 1) === quoteCode) {
-      i += 2;
-    } else {
-      return i + 1;
+    // A doubled quote is a quote character inside the token.
+    if (sql.charCodeAt(close + 1) !== quoteCode) {
+      return close + 1;
     }
+    i = close + 2;
   }
-  return len;
 }
 
 function skipLineComment(
@@ -546,6 +551,7 @@ function matchQuoteContinue(sql: string, afterQuote: number): number {
   return -1;
 }
 
+/** Returns the index after the closing quote, or `UNTERMINATED` when the text ends first. */
 function skipEscapeString(sql: string, start: number): number {
   const len = sql.length;
   let i = start + 2;
@@ -565,7 +571,7 @@ function skipEscapeString(sql: string, start: number): number {
       i = cont;
     }
   }
-  return len;
+  return UNTERMINATED;
 }
 
 function scanBlockComment(
@@ -605,21 +611,58 @@ function isEscapeStringStart(sql: string, index: number, ch: number): boolean {
   );
 }
 
+/**
+ * Skips the token that starts with the quote or `$` at `index`: a string, escape string, quoted
+ * identifier or dollar-quoted string, or a `$` that opens none (as in `$1`). Returns the index after
+ * it, or `UNTERMINATED` when the text ends inside it.
+ */
 function skipNonCommentToken(sql: string, index: number, ch: number): number {
-  if (isEscapeStringStart(sql, index, ch)) {
-    return skipEscapeString(sql, index);
-  }
-  if (ch === 0x27 || ch === 0x22) {
-    return skipQuotedToken(sql, index, ch);
-  }
   if (ch === 0x24) {
     const tag = matchDollarQuoteTag(sql, index);
-    if (tag !== null) {
-      const closeIdx = sql.indexOf(tag, index + tag.length);
-      return closeIdx === -1 ? sql.length : closeIdx + tag.length;
+    if (tag === null) {
+      return index + 1;
+    }
+    const closeIdx = sql.indexOf(tag, index + tag.length);
+    return closeIdx === -1 ? UNTERMINATED : closeIdx + tag.length;
+  }
+  // The `E` of `E'...'` is skipped with the text before the quote, so the escape string starts there.
+  if (ch === 0x27 && index > 0 && isEscapeStringStart(sql, index - 1, codeAt(sql, index - 1))) {
+    return skipEscapeString(sql, index - 1);
+  }
+  return skipQuotedToken(sql, index, ch);
+}
+
+/** `'`, `"`, `$`, `-` and `/`: the ASCII characters that start a quote, a dollar quote or a comment. */
+const SPECIAL_CHAR = new Uint8Array(0x80);
+for (const char of "'\"$-/") {
+  SPECIAL_CHAR[char.charCodeAt(0)] = 1;
+}
+
+/** Returns the index of the next quote, `$`, `--` or `/*` at or after `index`, or the text's length. */
+function findSpecialToken(sql: string, index: number): number {
+  const len = sql.length;
+  for (let i = index; i < len; i += 1) {
+    const code = sql.charCodeAt(i);
+    if (code >= 0x80 || SPECIAL_CHAR[code] !== 1) {
+      continue;
+    }
+    const next = sql.charCodeAt(i + 1);
+    if ((code !== 0x2d || next === 0x2d) && (code !== 0x2f || next === 0x2a)) {
+      return i;
     }
   }
-  return index + 1;
+  return len;
+}
+
+/** `true` when `sql` holds a character other than SQL whitespace or `;` between `start` and `end`. */
+function hasTokenBetween(sql: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i += 1) {
+    const code = sql.charCodeAt(i);
+    if (code !== 0x3b && !isSqlWhitespaceCode(code)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -655,29 +698,45 @@ function scanSqlTail(sql: string): SqlTailInfo {
   let trailingComments: BlockCommentSpan[] = [];
   let lastIsBlockComment = false;
   let endsInLineComment = false;
+  let endsInsideToken = false;
 
   let i = 0;
-  while (i < len) {
-    const ch = codeAt(sql, i);
-    if (ch === 0x3b || isSqlWhitespaceCode(ch)) {
-      i += 1;
-    } else if (isLineCommentStart(sql, i)) {
+  for (;;) {
+    // Jump to the next quote, `$`, `--` or `/*` (only `--` and `/*` stop it at `-` and `/`): the text
+    // before it holds only words, numbers, operators, SQL whitespace and `;`, and it ends a run of
+    // trailing comments when it holds a token.
+    const next = findSpecialToken(sql, i);
+    if ((lastIsBlockComment || trailingComments.length > 0) && hasTokenBetween(sql, i, next)) {
+      trailingComments = [];
       lastIsBlockComment = false;
-      const lineComment = skipLineComment(sql, i);
+    }
+    if (next === len) {
+      break;
+    }
+    const ch = sql.charCodeAt(next);
+    if (ch === 0x2d) {
+      lastIsBlockComment = false;
+      const lineComment = skipLineComment(sql, next);
       endsInLineComment = !lineComment.terminated;
       i = lineComment.nextIndex;
-    } else if (isBlockCommentStart(sql, i)) {
-      const block = scanBlockComment(sql, i);
+    } else if (ch === 0x2f) {
+      const block = scanBlockComment(sql, next);
       const valid = block.closed && !block.hasSlashInBody;
-      trailingComments.push({ start: i, end: block.nextIndex, valid });
+      trailingComments.push({ start: next, end: block.nextIndex, valid });
       lastIsBlockComment = true;
+      endsInsideToken = !block.closed;
       i = block.nextIndex;
     } else {
       if (trailingComments.length > 0) {
         trailingComments = [];
       }
       lastIsBlockComment = false;
-      i = skipNonCommentToken(sql, i, ch);
+      const end = skipNonCommentToken(sql, next, ch);
+      if (end === UNTERMINATED) {
+        endsInsideToken = true;
+        break;
+      }
+      i = end;
     }
   }
 
@@ -686,7 +745,7 @@ function scanSqlTail(sql: string): SqlTailInfo {
     last?.valid && isWithinTailWindow(sql, last.start)
       ? sql.slice(last.start + 2, last.end - 2)
       : null;
-  return { endsInLineComment, trailingBlockCommentBody, trailingComments };
+  return { endsInLineComment, endsInsideToken, trailingBlockCommentBody, trailingComments };
 }
 
 function endsWithBlockCommentClose(sql: string): boolean {
@@ -704,6 +763,27 @@ function endsWithBlockCommentClose(sql: string): boolean {
 
 function hasAuditstreamMarkerInTail(sql: string): boolean {
   return sql.indexOf("auditstream='", Math.max(0, sql.length - TAIL_SLICE_CHARS * 2)) !== -1;
+}
+
+/**
+ * Cheap check that `sql` may end inside a token: only text with a quote, `/*` or a dollar sign that
+ * can open a dollar quote can. A `false` result means the text ends outside every token.
+ */
+function mayEndInsideToken(sql: string): boolean {
+  if (sql.includes("'") || sql.includes('"') || sql.includes("/*")) {
+    return true;
+  }
+  for (let i = sql.indexOf("$"); i !== -1; i = sql.indexOf("$", i + 1)) {
+    const next = sql.charCodeAt(i + 1);
+    if (next === 0x24 || isIdentStartCode(next)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function endsInsideToken(sql: string): boolean {
+  return mayEndInsideToken(sql) && scanSqlTail(sql).endsInsideToken;
 }
 
 function hasLineCommentCandidate(sql: string): boolean {
@@ -1020,20 +1100,33 @@ export function isTagged(sql: string): boolean {
 }
 
 function inspectSqlForTagging(sql: string): {
+  readonly endsInsideToken: boolean;
   readonly alreadyTagged: boolean;
   readonly needsNewline: boolean;
 } {
   const hasTailMarker = endsWithBlockCommentClose(sql) && hasAuditstreamMarkerInTail(sql);
   const hasLineCandidate = hasLineCommentCandidate(sql);
-  if (!hasTailMarker && !hasLineCandidate) {
-    return { alreadyTagged: false, needsNewline: false };
+  if (!hasTailMarker && !hasLineCandidate && !mayEndInsideToken(sql)) {
+    return { endsInsideToken: false, alreadyTagged: false, needsNewline: false };
   }
   const tail = scanSqlTail(sql);
   const alreadyTagged =
     hasTailMarker &&
     tail.trailingBlockCommentBody !== null &&
     decodeCommentBody(tail.trailingBlockCommentBody).actorSource === "comment";
-  return { alreadyTagged, needsNewline: tail.endsInLineComment };
+  return {
+    endsInsideToken: tail.endsInsideToken,
+    alreadyTagged,
+    needsNewline: tail.endsInLineComment,
+  };
+}
+
+function openTokenError(): AuditstreamError {
+  return new AuditstreamError(
+    "INVALID_QUERY",
+    "sql ends inside a quoted string, quoted identifier, dollar-quoted string or block comment, " +
+      "which PostgreSQL rejects; a tag appended to it would be read as SQL",
+  );
 }
 
 /**
@@ -1047,13 +1140,19 @@ function inspectSqlForTagging(sql: string): {
  * - Never tags a statement twice; appends after any existing SQL comments.
  * - Throws {@link AuditstreamError} before building any SQL text when the scope is invalid
  *   or exceeds 512 UTF-8 bytes.
+ * - Throws {@link AuditstreamError} (`INVALID_QUERY`) when `sql` ends inside a quoted string,
+ *   escape string, quoted identifier, dollar-quoted string or block comment. PostgreSQL rejects
+ *   such text, and the first `'` of an appended tag would close the open string instead.
  */
 export function tagSql(sql: string, scope: AuditScope | undefined = audit.current()): string {
   if (scope === undefined) {
     return sql;
   }
-  const { alreadyTagged, needsNewline } = inspectSqlForTagging(sql);
-  return alreadyTagged ? sql : appendTagComment(sql, scope, needsNewline);
+  const inspected = inspectSqlForTagging(sql);
+  if (inspected.endsInsideToken) {
+    throw openTokenError();
+  }
+  return inspected.alreadyTagged ? sql : appendTagComment(sql, scope, inspected.needsNewline);
 }
 
 /**
@@ -1068,17 +1167,25 @@ export function tagSql(sql: string, scope: AuditScope | undefined = audit.curren
  *   the scope's tag, so exactly one valid `auditstream` key ends the statement.
  * - Leaves other comments untouched (look-alike text, mid-statement comments, comments with `/`);
  *   the appended tag is always the trailing comment that the engine reads.
+ * - Returns `sql` unchanged when it ends inside a quoted string, escape string, quoted identifier,
+ *   dollar-quoted string or block comment: the driver sends it, and PostgreSQL rejects it with its
+ *   own error, where an appended tag would close the open string and run as SQL.
  */
 export function retagSql(sql: string, scope: AuditScope): string {
   if (!hasAuditstreamMarkerInTail(sql)) {
-    return tagSql(sql, scope);
+    // Without the marker no tag can end the statement: append one unless the text ends inside a token.
+    const inspected = inspectSqlForTagging(sql);
+    return inspected.endsInsideToken ? sql : appendTagComment(sql, scope, inspected.needsNewline);
   }
   // No comment can follow the last token, so there is no trailing `auditstream` key to replace and
-  // no `--` comment to end: append the tag exactly as tagSql() would, without the lexical scan.
+  // no `--` comment to end: append the tag exactly as tagSql() would.
   if (!mayEndWithCommentRun(sql)) {
-    return appendTagComment(sql, scope, false);
+    return endsInsideToken(sql) ? sql : appendTagComment(sql, scope, false);
   }
   const tail = scanSqlTail(sql);
+  if (tail.endsInsideToken) {
+    return sql;
+  }
   const edits = findTagEdits(sql, tail.trailingComments);
   const finalComment = tail.trailingComments.at(-1);
   if (
