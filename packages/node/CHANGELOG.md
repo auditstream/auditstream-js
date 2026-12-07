@@ -1,5 +1,12 @@
 # @auditstream/node
 
+## 0.7.3
+
+### Patch Changes
+
+- 1214239: `decodeScope()`, `isTagged()` and `tagSql()` skip a final comment whose `/*` directly follows `*` (as in `RETURNING *` followed by a comment), as database readers do. `tagSql()` now appends the scope's tag after such a comment instead of keeping a tag that records no actor. Outside an `audit.as()` scope, `wrapPgPool()` drops `name` and `wrapPostgresJs()` disables prepared statements for every text whose tail may carry a tag, including a tag inside a final `--` comment, which the database reader reads and `decodeScope()` ignores.
+- 1214239: `tagSql()` throws `INVALID_QUERY`, and `wrapPgPool()`, `wrapPostgresJs()` and `wrapNeonHttp()` send the text without a tag, when SQL text ends inside a quoted string, escape string, quoted identifier, dollar-quoted string or block comment. PostgreSQL rejects such text, but an appended tag closed the open string, and when the encoded actor held `--` the rest of the tag became a line comment and the statement ran without an actor. The SQL scanner that finds the trailing comment now also skips text between quotes, dollar signs and comments in one step.
+
 ## 0.7.2
 
 ### Patch Changes
