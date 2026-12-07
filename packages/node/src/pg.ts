@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type AuditScope, audit } from "./context.js";
-import { isTagged, retagSql } from "./transport.js";
+import { mayCarryTag, retagSql } from "./transport.js";
 
 /** Subpath identifier exported by `@auditstream/node/pg`. */
 export const SUBPATH: "@auditstream/node/pg" = "@auditstream/node/pg";
@@ -108,8 +108,8 @@ function buildTaggedConfig(
     // The active scope wins over an existing tag for another actor.
     return cloneQueryConfig(config, retagSql(text, scope), true);
   }
-  // Outside any scope an explicit tag is kept, but a tagged query still drops `name`.
-  return cloneQueryConfig(config, text, isTagged(text));
+  // Outside any scope an explicit tag is kept, but a query that may carry one still drops `name`.
+  return cloneQueryConfig(config, text, mayCarryTag(text));
 }
 
 function rewriteStringQueryArgs(

@@ -259,3 +259,20 @@ describe("wrapNeonHttp()", () => {
     expect(seen).toBe(templateOnly);
   });
 });
+
+describe("wrapNeonHttp() and SQL text that ends inside a token", () => {
+  it("sends the text untagged, so PostgreSQL rejects it instead of running the tag as SQL", async () => {
+    const raw = createFakeNeonHttp();
+    const sql = wrapNeonHttp(raw);
+    const open = ["SELECT 'abc", 'SELECT "abc', "SELECT $$abc", "SELECT 1 /* abc"];
+
+    await audit.as({ type: "user", id: "௾" }, () => {
+      for (const text of open) {
+        sql.query(text);
+        sql(text);
+      }
+    });
+
+    expect(raw.queryCalls.map((call) => call.text)).toEqual(open.flatMap((text) => [text, text]));
+  });
+});

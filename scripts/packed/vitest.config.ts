@@ -60,6 +60,7 @@ const config: ViteUserConfig = defineConfig({
     exclude: [
       "**/node_modules/**",
       // They test internals that no entry point exports.
+      "packages/node/test/open-token.test.ts",
       "packages/node/test/retag.test.ts",
       "packages/node/test/scope-text.test.ts",
     ],

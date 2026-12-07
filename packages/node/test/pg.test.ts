@@ -1063,3 +1063,44 @@ describe("wrapPgPool()", () => {
     });
   });
 });
+
+describe("wrapPgPool() and SQL text that ends inside a token", () => {
+  it("sends the text untagged, so PostgreSQL rejects it instead of running the tag as SQL", async () => {
+    const pool = wrapPgPool(new FakeQueuingPool());
+    const open = ["SELECT 'abc", 'SELECT "abc', "SELECT $$abc", "SELECT 1 /* abc"];
+
+    await audit.as({ type: "user", id: "௾" }, async () => {
+      for (const text of open) {
+        await pool.query(text);
+        await pool.query({ text, name: "named" });
+      }
+    });
+
+    expect(pool.client.queries.map((q) => q.text)).toEqual(open.flatMap((text) => [text, text]));
+  });
+});
+
+describe("wrapPgPool() outside a scope and text that a reader may read as tagged", () => {
+  it("drops `name` for a tag in a final `--` comment and for a tag right after `*`", async () => {
+    const pool = wrapPgPool(new FakeQueuingPool());
+    const tag = `/*auditstream='${encodeScope({ actor: { type: "user", id: "usr_x" } })}'*/`;
+    const texts = [
+      // The database reader reads these tags; decodeScope() and isTagged() do not.
+      `SELECT 1 -- ${tag}`,
+      `SELECT 1 -- ${tag}\n`,
+      `UPDATE invoice SET status = 'x' RETURNING *${tag}`,
+      "SELECT 1 -- note",
+    ];
+
+    for (const text of texts) {
+      await pool.query({ text, name: "named" });
+    }
+
+    expect(pool.client.queries.map((q) => [q.text, q.name])).toEqual([
+      [texts[0], undefined],
+      [texts[1], undefined],
+      [texts[2], undefined],
+      [texts[3], "named"],
+    ]);
+  });
+});
