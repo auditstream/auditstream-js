@@ -160,6 +160,63 @@ describe("@auditstream/node transport codec", () => {
     );
   });
 
+  it("orders integer-like unknown keys by name after the known keys (auditstream-js#198)", () => {
+    // JavaScript objects list integer-like keys first, in numeric order; the canonical JSON of
+    // spec/transport.md lists unknown keys after the known keys, in UTF-16 code-unit order.
+    const cases: [AuditScope, string][] = [
+      [
+        { actor: { type: "user", id: "x", b: 3, "10": 1, "9": 2 } as unknown as Actor },
+        '{"type":"user","id":"x","10":1,"9":2,"b":3}',
+      ],
+      [
+        {
+          actor: { type: "user", id: "x" },
+          context: { a: 0, "9": 2, "10": 1, requestId: "r" } as unknown as AuditContext,
+        },
+        '{"type":"user","id":"x","context":{"requestId":"r","10":1,"9":2,"a":0}}',
+      ],
+      [
+        {
+          actor: {
+            "0": "z",
+            type: "ai_agent",
+            id: "agent",
+            tenant: "t",
+            onBehalfOf: { "9": 2, "10": 1, type: "user", id: "u", tenant: "t" },
+          } as unknown as Actor,
+          context: { "1": "c", source: "api" } as unknown as AuditContext,
+        },
+        '{"type":"ai_agent","id":"agent","onBehalfOf":{"type":"user","id":"u","tenant":"t","10":1,"9":2},"tenant":"t","context":{"source":"api","1":"c"},"0":"z"}',
+      ],
+    ];
+    for (const [scope, canonical] of cases) {
+      expect(setConfigValue(scope)).toBe(canonical);
+      const encoded = encodeScope(scope);
+      expect(Buffer.from(encoded, "base64url").toString("utf8")).toBe(canonical);
+      expect(tagSql("SELECT 1", scope)).toBe(`SELECT 1 /*auditstream='${encoded}'*/`);
+      const decoded = decodeScope(tagSql("SELECT 1", scope));
+      expect(decoded.actorSource).toBe("comment");
+    }
+  });
+
+  it("drops undefined, function and symbol unknown values and keeps toJSON results, as JSON.stringify does", () => {
+    const when = new Date(Date.UTC(2026, 11, 8));
+    const scope = {
+      actor: {
+        type: "user",
+        id: "x",
+        "2": undefined,
+        "1": () => 1,
+        s: Symbol("s"),
+        at: when,
+        "0": { toJSON: (key: string) => `key:${key}` },
+      },
+    } as unknown as AuditScope;
+    expect(setConfigValue(scope)).toBe(
+      '{"type":"user","id":"x","0":"key:0","at":"2026-12-08T00:00:00.000Z"}',
+    );
+  });
+
   it("works identically when globalThis.Buffer is absent (Cloudflare Workers portability)", () => {
     const originalBuffer = globalThis.Buffer;
     Reflect.deleteProperty(globalThis, "Buffer");

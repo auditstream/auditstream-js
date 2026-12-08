@@ -670,10 +670,48 @@ function validateSerializedText(json: string): void {
   }
 }
 
-function stringifyJsonObjectSafe(value: object, field: string, code: AuditstreamErrorCode): string {
+/**
+ * A JSON object whose members serialize in the order given.
+ *
+ * `JSON.stringify` writes an object's integer-like keys (`"9"`, `"10"`) first, in numeric order,
+ * whatever order they were added in. The canonical JSON of `spec/transport.md` orders keys by name,
+ * so the transport serializes its known and unknown keys from this list instead (auditstream-js#198).
+ * A member value that is itself an `OrderedJsonObject` is serialized the same way; any other value
+ * goes through `JSON.stringify`, which keeps its own key order.
+ */
+export class OrderedJsonObject {
+  readonly members: readonly (readonly [string, unknown])[];
+
+  constructor(members: readonly (readonly [string, unknown])[]) {
+    this.members = members;
+  }
+}
+
+/** Serializes `value` as `JSON.stringify` would serialize an object with the same members. */
+function stringifyOrdered(value: OrderedJsonObject): string {
+  const parts: string[] = [];
+  for (const [key, member] of value.members) {
+    // A one-key object keeps `JSON.stringify`'s handling of the value: `toJSON(key)` runs, and an
+    // `undefined`, function or symbol value drops the member.
+    const part =
+      member instanceof OrderedJsonObject
+        ? `${JSON.stringify(key)}:${stringifyOrdered(member)}`
+        : JSON.stringify({ [key]: member }).slice(1, -1);
+    if (part.length > 0) {
+      parts.push(part);
+    }
+  }
+  return `{${parts.join(",")}}`;
+}
+
+function stringifyJsonObjectSafe(
+  value: object | OrderedJsonObject,
+  field: string,
+  code: AuditstreamErrorCode,
+): string {
   let json: string | undefined;
   try {
-    json = JSON.stringify(value);
+    json = value instanceof OrderedJsonObject ? stringifyOrdered(value) : JSON.stringify(value);
   } catch {
     throw new AuditstreamError(code, `${field} is not JSON-serializable`);
   }
@@ -696,9 +734,9 @@ function stringifyJsonObjectSafe(value: object, field: string, code: Auditstream
  * `INVALID_ACTOR` vs `INVALID_CONTEXT`.
  */
 export function serializeScopeParts(
-  knownActor: object,
-  context?: object,
-  actorExtras?: object,
+  knownActor: object | OrderedJsonObject,
+  context?: object | OrderedJsonObject,
+  actorExtras?: object | OrderedJsonObject,
 ): CachedScopePayload {
   const knownJson = stringifyJsonObjectSafe(knownActor, "actor", "INVALID_ACTOR");
   const rawContextJson =
