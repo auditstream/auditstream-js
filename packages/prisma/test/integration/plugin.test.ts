@@ -46,6 +46,7 @@ interface PrismaTransactionClient {
 
 interface GeneratedPrismaClient extends PrismaTransactionClient {
   $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
+  $executeRawUnsafe(query: string, ...values: unknown[]): Promise<number>;
   $executeRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<number>;
   $transaction<T>(fn: (tx: PrismaTransactionClient) => Promise<T>): Promise<T>;
   $transaction<T extends readonly Promise<unknown>[]>(operations: [...T]): Promise<unknown[]>;
@@ -436,6 +437,44 @@ describe("@auditstream/prisma + PrismaPg integration", () => {
         actor_type: "user",
         actor_source: "comment",
       });
+    } finally {
+      await prisma.$disconnect();
+      await pool.end();
+    }
+  });
+
+  it("refuses raw SQL that ends inside a quote instead of commenting it", async () => {
+    const startId = await resetAuditState(adminClient);
+    await adminClient.query("INSERT INTO invoice (id, status, total) VALUES (1, 'open', 10)");
+    const pool = new pg.Pool({ connectionString: db.appUrl, max: 2 });
+    const observedQueries = spyOnPoolQueries(pool);
+    const prisma = wrapPrisma(
+      new PrismaClient({ adapter: new PrismaPg(pool), comments: [auditstream()] }),
+    );
+
+    try {
+      // Its encoding holds `--`, which would turn the rest of the comment into a line comment once
+      // the comment's first `'` had closed the string that the statement leaves open.
+      const actor: Actor = { type: "user", id: "\u0bfe" };
+      expect(encodeScope({ actor })).toContain("--");
+
+      for (const sql of [
+        "UPDATE invoice SET status = 'paid WHERE id = 1",
+        "UPDATE invoice SET status = $s$paid WHERE id = 1",
+      ]) {
+        await expect(audit.as(actor, () => prisma.$executeRawUnsafe(sql))).rejects.toThrow(
+          "sql ends inside a quoted string",
+        );
+      }
+      expect(observedQueries.filter((q) => q.text.includes("SET status = "))).toEqual([]);
+
+      // The same statement closed is commented and recorded as before.
+      await audit.as(actor, () =>
+        prisma.$executeRawUnsafe("UPDATE invoice SET status = 'paid' WHERE id = 1"),
+      );
+      const updates = (await fetchAuditRows(adminClient, startId)).filter((r) => r.op === "UPDATE");
+      expect(updates).toHaveLength(1);
+      expect(updates[0]).toMatchObject({ pk: "1", actor_id: "\u0bfe", actor_source: "comment" });
     } finally {
       await prisma.$disconnect();
       await pool.end();

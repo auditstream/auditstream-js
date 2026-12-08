@@ -24,7 +24,8 @@ const { cases } = JSON.parse(
 
 /** Appends the plugin's pairs as Prisma does: one final comment, none without pairs. */
 async function appendComment(sql: string): Promise<string> {
-  const pairs = Object.entries(await dispatched(auditstream())).map(
+  const plugin = auditstream();
+  const pairs = Object.entries(await dispatched(() => plugin({ sql }))).map(
     ([key, value]) => `${encodeURIComponent(key)}='${encodeURIComponent(String(value))}'`,
   );
   return pairs.length === 0 ? sql : `${sql} /*${pairs.join(",")}*/`;
