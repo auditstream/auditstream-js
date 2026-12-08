@@ -1,4 +1,4 @@
-import { audit, encodeScope } from "@auditstream/node";
+import { audit, encodeScope, tagSql } from "@auditstream/node";
 import { isWrappedDispatch } from "./wrap.js";
 
 export {
@@ -48,8 +48,15 @@ export type SqlCommenterPlugin = (context?: SqlCommenterContext) => SqlCommenter
  *   (`>=7.1.0 <8`). Prisma 6 is not supported.
  * - **Empty outside scope:** Outside an active `audit.as()` scope, the plugin returns `{}`
  *   so no `auditstream` key is emitted.
+ * - **SQL that ends inside a quote:** Inside a scope, the plugin throws `AuditstreamError`
+ *   (`INVALID_QUERY`) when the SQL that Prisma gives it ends inside a quoted string, escape string,
+ *   quoted identifier, dollar-quoted string or block comment, such as a `$executeRawUnsafe()`
+ *   statement built by string concatenation. PostgreSQL rejects such SQL, but the first `'` of the
+ *   comment that Prisma appends would close the open string and the rest would run as SQL.
  * - **Prisma Accelerate (not tested):** Prisma documents that plugins do not receive the SQL there,
- *   not whether comments reach PostgreSQL. {@link auditTransaction} does not depend on comments.
+ *   not whether comments reach PostgreSQL. Without the SQL, the plugin cannot refuse SQL that ends
+ *   inside a quote and contributes its pair to it. {@link auditTransaction} does not depend on
+ *   comments.
  * - **`statementNameGenerator` rule:** Never configure `PrismaPg`'s optional
  *   `statementNameGenerator` alongside SQL comments. Per-actor comments paired with named
  *   prepared statements grow `node-postgres`'s prepared-statement cache unboundedly and
@@ -75,7 +82,7 @@ export type SqlCommenterPlugin = (context?: SqlCommenterContext) => SqlCommenter
  * ```
  */
 export function auditstream(): SqlCommenterPlugin {
-  return (): SqlCommenterTags => {
+  return (context?: SqlCommenterContext): SqlCommenterTags => {
     const scope = audit.current();
     if (!scope) {
       return {};
@@ -84,6 +91,11 @@ export function auditstream(): SqlCommenterPlugin {
       throw new Error(
         "auditstream(): wrap the Prisma client with wrapPrisma(); without it a transaction can be recorded with the actor of a concurrent one",
       );
+    }
+    if (context?.sql !== undefined) {
+      // Throws INVALID_QUERY when the SQL ends inside a quoted token (spec/transport.md,
+      // "Statements that end inside a quoted token"); its result is not used.
+      tagSql(context.sql, scope);
     }
     return { auditstream: encodeScope(scope) };
   };
