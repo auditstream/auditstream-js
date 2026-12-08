@@ -1,5 +1,9 @@
 # @auditstream/node
 
+## 0.7.5
+
+No changes in this release.
+
 ## 0.7.4
 
 ### Patch Changes

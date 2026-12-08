@@ -1,6 +1,6 @@
 {
   "name": "@auditstream/drizzle",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "Drizzle ORM wrappers and comment helpers for the Auditstream database audit trail engine",
   "keywords": [
     "audit-trail",
