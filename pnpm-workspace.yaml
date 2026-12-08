@@ -10,7 +10,8 @@ overrides:
   # GHSA-3g3m-2fjr-6pw4 (Medium, CWE-400): AbortSignal cancellation bypass in glob <=14.0.1 via testcontainers -> archiver-utils.
   "glob": "^14.0.2"
   # GHSA-g3hv-75wg-m249 (Medium, CWE-405): DoS via globparts amplification in minimatch <11.0.1 via @microsoft/api-extractor and glob.
-  "minimatch": "^11.0.1"
+  # GHSA-3924-r96c-gp9w (Low, CVSS 3.7): a proto key bypasses the cache-key weighting of minimatch's shared matcher cache in <11.0.10.
+  "minimatch": "^11.0.10"
   # GHSA-ghv9-86vm-4v8m (Critical, CVSS 9.2): command injection on Windows in cross-spawn <7.1.0 via prisma -> @prisma/dev -> foreground-child.
   "cross-spawn": "^7.1.0"
   # Express 4.21 is installed for tests only and pins dependencies with advisories.
