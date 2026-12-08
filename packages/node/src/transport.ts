@@ -9,7 +9,7 @@ import {
   hasForbiddenPrototypeKey,
   isPlainObject,
   MAX_PAYLOAD_BYTES,
-  type NestedActor,
+  OrderedJsonObject,
   rawJsonHasOverflowNumber,
   readOwnPropertySafe,
   readValidatedActorCore,
@@ -264,9 +264,13 @@ const KNOWN_ACTOR_KEYS: ReadonlySet<string> = new Set([
   "context",
 ]);
 
-function copyCanonicalExtensionKeys(
+/**
+ * Appends the unknown keys of `raw` to `members` in UTF-16 code-unit order, after the known keys
+ * the caller already added. Returns whether it appended any.
+ */
+function appendCanonicalExtensionKeys(
   raw: Record<string, unknown>,
-  ordered: Record<string, unknown>,
+  members: [string, unknown][],
   knownKeys: ReadonlySet<string>,
   errorCode: "INVALID_ACTOR" | "INVALID_CONTEXT",
 ): boolean {
@@ -278,7 +282,7 @@ function copyCanonicalExtensionKeys(
     throw new AuditstreamError(errorCode, `${label} is not JSON-serializable`);
   }
 
-  let copiedAny = false;
+  let appendedAny = false;
   for (const key of sortedKeys) {
     if (knownKeys.has(key)) {
       continue;
@@ -290,38 +294,42 @@ function copyCanonicalExtensionKeys(
     if (key === "toJSON" && typeof value === "function") {
       throw new AuditstreamError(errorCode, `${label} must not define a toJSON method`);
     }
-    defineOwnDataProperty(ordered, key, value);
-    copiedAny = true;
+    members.push([key, value]);
+    appendedAny = true;
   }
-  return copiedAny;
+  return appendedAny;
 }
 
-function canonicalizeNestedActor(raw: unknown): NestedActor {
+function canonicalizeNestedActor(raw: unknown): OrderedJsonObject {
   const { type, id, tenant } = readValidatedActorCore(raw, "actor.onBehalfOf", true);
-  // Emit keys in strict spec/transport.md canonical order: type, id, tenant.
-  const ordered: Record<string, unknown> = { type, id };
+  // Emit keys in strict spec/transport.md canonical order: type, id, tenant, then unknown keys.
+  const members: [string, unknown][] = [
+    ["type", type],
+    ["id", id],
+  ];
   if (tenant !== undefined) {
-    ordered.tenant = tenant;
+    members.push(["tenant", tenant]);
   }
-  copyCanonicalExtensionKeys(
+  appendCanonicalExtensionKeys(
     raw as Record<string, unknown>,
-    ordered,
+    members,
     KNOWN_NESTED_ACTOR_KEYS,
     "INVALID_ACTOR",
   );
-  return ordered as unknown as NestedActor;
+  return new OrderedJsonObject(members);
 }
 
-function canonicalizeContext(raw: unknown): Record<string, unknown> {
-  // Emit keys in strict spec/transport.md canonical order: requestId, source, ip, userAgent.
-  const ordered = readValidatedKnownContext(raw);
-  copyCanonicalExtensionKeys(
+function canonicalizeContext(raw: unknown): OrderedJsonObject {
+  // Emit keys in strict spec/transport.md canonical order: requestId, source, ip, userAgent, then
+  // unknown keys.
+  const members: [string, unknown][] = Object.entries(readValidatedKnownContext(raw));
+  appendCanonicalExtensionKeys(
     raw as Record<string, unknown>,
-    ordered,
+    members,
     KNOWN_CONTEXT_KEY_SET,
     "INVALID_CONTEXT",
   );
-  return ordered;
+  return new OrderedJsonObject(members);
 }
 
 function serializeCanonicalPayload(scope: AuditScope): { json: string; bytes: Uint8Array } {
@@ -351,24 +359,32 @@ function serializeCanonicalPayload(scope: AuditScope): { json: string; bytes: Ui
   const nested = rawOnBehalfOf === undefined ? undefined : canonicalizeNestedActor(rawOnBehalfOf);
   const canonicalContext = rawContext === undefined ? undefined : canonicalizeContext(rawContext);
 
-  // Emit keys in strict spec/transport.md canonical order: type, id, onBehalfOf, tenant, context.
-  const knownActor: Record<string, unknown> = { type, id };
+  // Emit keys in strict spec/transport.md canonical order: type, id, onBehalfOf, tenant, context,
+  // then unknown keys.
+  const knownMembers: [string, unknown][] = [
+    ["type", type],
+    ["id", id],
+  ];
   if (nested !== undefined) {
-    knownActor.onBehalfOf = nested;
+    knownMembers.push(["onBehalfOf", nested]);
   }
   if (tenant !== undefined) {
-    knownActor.tenant = tenant;
+    knownMembers.push(["tenant", tenant]);
   }
 
-  const extraActor: Record<string, unknown> = {};
-  const hasExtras = copyCanonicalExtensionKeys(
+  const extraMembers: [string, unknown][] = [];
+  const hasExtras = appendCanonicalExtensionKeys(
     rawActor as Record<string, unknown>,
-    extraActor,
+    extraMembers,
     KNOWN_ACTOR_KEYS,
     "INVALID_ACTOR",
   );
 
-  return serializeScopeParts(knownActor, canonicalContext, hasExtras ? extraActor : undefined);
+  return serializeScopeParts(
+    new OrderedJsonObject(knownMembers),
+    canonicalContext,
+    hasExtras ? new OrderedJsonObject(extraMembers) : undefined,
+  );
 }
 
 function getOrEncodeCached(cached: CachedScopePayload): string {
